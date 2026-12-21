@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=1.4.1";
-import { applyDocument, t } from "./i18n.js?v=1.4.1";
+} from "./entr.js?v=1.4.2";
+import { applyDocument, t } from "./i18n.js?v=1.4.2";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "1.4.1";
+const APP_VERSION = "1.4.2";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -550,35 +550,66 @@ function rememberPermitted(dev) {
  * while the page is visible.
  */
 const WATCH_CYCLE_MS = 12000;
+const lastHeard = new Map(); // device id → time of its latest advertisement
+const firstEventLogged = new Set();
+
+function onAdvertisement(dev, e, source) {
+  if (!firstEventLogged.has(dev.id)) {
+    firstEventLogged.add(dev.id);
+    log(`First advertisement from ${dev.name ?? "a lock"} (via ${source}, ${e.rssi ?? "?"} dBm)`);
+  }
+  lastHeard.set(dev.id, Date.now());
+  signals.set(dev.id, { rssi: e.rssi, at: Date.now() });
+  const info = readAdvertisement(e);
+  if (info) {
+    // Remembered locks also feed the nearby list, which matters where scanning doesn't work (macOS, Bluefy).
+    const prev = nearby.get(dev.id);
+    nearby.set(dev.id, { ...prev, ...info, device: dev, lockName: info.lockName ?? prev?.lockName ?? null, state: info.state ?? prev?.state ?? null });
+    const saved = savedByDevice(dev.id);
+    if (saved && info.lockName && saved.advertisedName !== info.lockName) updateLock(saved.serial, { advertisedName: info.lockName });
+  }
+  scheduleRender();
+}
+
+// Some browsers (Bluefy) may dispatch advertisements on navigator.bluetooth instead of the device.
+navigator.bluetooth?.addEventListener?.("advertisementreceived", (e) => {
+  const dev = e.device && (permitted.get(e.device.id) ?? e.device);
+  if (dev && permitted.has(dev.id)) onAdvertisement(dev, e, "navigator.bluetooth");
+});
+
+/**
+ * Follow a remembered device's advertisements to show whether it's in range and how strong its signal is.
+ * Chrome on macOS stops delivering them after a while, so restart the watch when nothing arrived for a
+ * cycle; browsers that keep delivering (Bluefy) are left alone.
+ */
 function watchSignal(dev) {
   if (typeof dev.watchAdvertisements !== "function") return;
-  dev.addEventListener("advertisementreceived", (e) => {
-    signals.set(dev.id, { rssi: e.rssi, at: Date.now() });
-    const info = readAdvertisement(e);
-    if (info) {
-      // Remembered locks also feed the nearby list, which matters where scanning doesn't work (Chrome on macOS).
-      const prev = nearby.get(dev.id);
-      nearby.set(dev.id, { ...prev, ...info, device: dev, lockName: info.lockName ?? prev?.lockName ?? null, state: info.state ?? prev?.state ?? null });
-      const saved = savedByDevice(dev.id);
-      if (saved && info.lockName && saved.advertisedName !== info.lockName) updateLock(saved.serial, { advertisedName: info.lockName });
-    }
-    scheduleRender();
-  });
-  const cycle = async () => {
-    if (document.visibilityState !== "visible") return setTimeout(cycle, WATCH_CYCLE_MS);
-    const stop = new AbortController();
+  dev.addEventListener("advertisementreceived", (e) => onAdvertisement(dev, e, "device"));
+  let stop = null;
+  let started = false;
+  const start = async () => {
+    stop = new AbortController();
     try {
       await dev.watchAdvertisements({ signal: stop.signal });
     } catch (err) {
-      log(`Can't follow the signal of ${dev.name ?? "a lock"}: ${err.message}`);
-      return;
+      log(`Can't follow the signal of ${dev.name ?? "a lock"}: ${describeError(err)}`);
+      return false;
     }
-    setTimeout(() => {
-      stop.abort();
-      setTimeout(cycle, 1000);
-    }, WATCH_CYCLE_MS);
+    if (!started) {
+      started = true;
+      log(`Watching advertisements of ${dev.name ?? "a lock"} (watching: ${dev.watchingAdvertisements ?? "?"})`);
+    }
+    return true;
   };
-  cycle();
+  const check = async () => {
+    if (document.visibilityState === "visible" && Date.now() - (lastHeard.get(dev.id) ?? 0) > WATCH_CYCLE_MS) {
+      stop?.abort();
+      await new Promise((r) => setTimeout(r, 1000));
+      if (!(await start())) return;
+    }
+    setTimeout(check, WATCH_CYCLE_MS);
+  };
+  start().then((ok) => ok && setTimeout(check, WATCH_CYCLE_MS));
 }
 
 let renderPending = false;
