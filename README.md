@@ -80,7 +80,7 @@ lock's own protocol. Open it, tap **Unlock**, done. Everything runs in your brow
 | Android | Chrome, Edge, Samsung Internet | ✅ |
 | macOS, Windows, ChromeOS | Chrome, Edge | ✅ |
 | Linux | Chrome | ⚠️ may need `chrome://flags/#enable-experimental-web-platform-features` |
-| iPhone, iPad | [Bluefy](https://apps.apple.com/app/bluefy-web-ble-browser/id1492822055) (free) | ✅ |
+| iPhone, iPad | [Bluefy](https://apps.apple.com/app/bluefy-web-ble-browser/id1492822055) (free) | ✅ remembers your lock (no Bluetooth list after the first time); no nearby scan or live signal |
 | iPhone, iPad | Safari and other browsers | ❌ Apple doesn't support Web Bluetooth |
 | Any | Firefox | ❌ no Web Bluetooth |
 
@@ -91,7 +91,7 @@ Bluetooth off for plain-HTTP pages.
 
 | Lock | Firmware | Status |
 |---|---|---|
-| Mul-T-Lock ENTR EURO | ENTR_EURO, communication version 1.29r5 | ✅ status, keys and one-tap connect tested on a real lock |
+| Mul-T-Lock ENTR EURO | ENTR_EURO, communication version 1.29r5 | ✅ unlock, lock, status, activation code and one-tap connect tested on a real lock (Chrome on macOS, Bluefy on iPhone) |
 | Yale ENTR, TESA ENTR, Vachette ENTR, other ENTR variants | — | ❔ likely, not confirmed yet |
 
 Lock setup, owner recovery, user management, settings, calibration and factory reset are implemented
@@ -127,7 +127,8 @@ chrome://flags/#enable-web-bluetooth-new-permissions-backend
 
 With them, **Nearby locks** lists locks with the names set in the ENTR app and their live signal, and
 locks you've connected to once connect with one tap, without Chrome's Bluetooth dialog. The app
-detects the features by itself; without them it works as usual.
+detects each feature by itself (the version and the features it found are listed in the page's Log);
+without them it works as usual. Bluefy on iPhone remembers locks out of the box.
 
 On macOS, Chrome currently cancels scans for new devices immediately, so there the list shows the
 locks you have connected to before (still with names and live signal). New locks are added once
