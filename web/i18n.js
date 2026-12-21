@@ -155,6 +155,7 @@ const STRINGS = {
     scan: "Scan",
     stopScan: "Stop",
     scanning: "Looking for ENTR locks nearby… The closest one is listed first.",
+    nearbyWatchOnly: "Locks you've connected to before appear here with their name and live signal once they're heard nearby.",
     nearbyHint: "Tap Scan to find ENTR locks around you, with their signal strength.",
     scanNoPrompt: "Waiting for Chrome's permission to scan: look for the prompt next to the address bar and choose Allow.",
     scanUnsupported: "Scanning for new locks doesn't work in this browser (seen in Chrome on macOS). Below are the locks you've connected to before, with live signal. To add another lock, use “Choose another lock”.",

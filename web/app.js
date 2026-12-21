@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=1.4.0";
-import { applyDocument, t } from "./i18n.js?v=1.4.0";
+} from "./entr.js?v=1.4.1";
+import { applyDocument, t } from "./i18n.js?v=1.4.1";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "1.4.0";
+const APP_VERSION = "1.4.1";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -23,6 +23,8 @@ let target = null; // saved lock the user asked to connect to, checked after the
 const ADVANCED = !DEMO && advancedBluetooth();
 const FEATURES = DEMO ? { scan: false, remembered: false, watch: false } : bluetoothFeatures();
 const CAN_SCAN = ADVANCED || FEATURES.scan; // scanning alone is enough for the nearby list
+// Some browsers (Bluefy) put watchAdvertisements on the device objects only; set once a remembered lock has it.
+let canWatch = FEATURES.watch;
 const CHROMIUM = Boolean(navigator.userAgentData?.brands?.some((b) => /Chrom|Edge/.test(b.brand)));
 const FLAG_URLS = [
   "chrome://flags/#enable-experimental-web-platform-features",
@@ -297,7 +299,7 @@ function renderLocks() {
         `${t("dName")}: “${l.btName || "—"}”`,
         l.deviceId ? `${t("dDeviceId")}: ${l.deviceId}` : null,
         st ? `${st.locked ? t("locked") : t("unlocked")} · ${st.batteryPercentage != null ? `${st.batteryPercentage}%` : st.batteryState}` : null,
-        ADVANCED ? signalText(l.deviceId) : null,
+        ADVANCED || canWatch ? signalText(l.deviceId) : null,
         t("lastSeen", { time: new Date(l.lastSeen).toLocaleString() }),
       ].filter(Boolean);
       meta.replaceChildren(...parts.map((p) => Object.assign(document.createElement("div"), { textContent: p })));
@@ -532,7 +534,12 @@ function bluetoothMembers() {
 
 function rememberPermitted(dev) {
   if (!dev?.id || permitted.has(dev.id)) return;
-  log(`Remembered ${dev.name ?? "device"}: advertisement watch ${typeof dev.watchAdvertisements === "function" ? "yes" : "no"}`);
+  const watches = typeof dev.watchAdvertisements === "function";
+  log(`Remembered ${dev.name ?? "device"}: advertisement watch ${watches ? "yes" : "no"}`);
+  if (watches && !canWatch) {
+    canWatch = true;
+    showNearbySection();
+  }
   permitted.set(dev.id, dev);
   watchSignal(dev);
 }
@@ -587,7 +594,7 @@ function scheduleRender() {
 
 function renderNearby() {
   const items = [...nearby.values()].sort((a, b) => (b.rssi ?? -999) - (a.rssi ?? -999));
-  $("nearbyEmpty").hidden = items.length > 0 || Boolean(stopScan) || localStorage.getItem(SCAN_BROKEN_KEY) === "1";
+  $("nearbyEmpty").hidden = items.length > 0 || Boolean(stopScan) || (CAN_SCAN && localStorage.getItem(SCAN_BROKEN_KEY) === "1");
   $("nearbyList").replaceChildren(
     ...items.map((n, index) => {
       const saved = savedByDevice(n.deviceId);
@@ -672,6 +679,17 @@ async function toggleScan() {
   }
 }
 
+/** The nearby list appears with scanning, or with live signal from remembered locks (Bluefy: no Scan button). */
+function showNearbySection() {
+  if (DEMO) return;
+  $("nearby").hidden = !(CAN_SCAN || canWatch);
+  if (!CAN_SCAN) {
+    $("scanBtn").hidden = true;
+    $("nearbyEmpty").textContent = t("nearbyWatchOnly");
+    $("nearbyEmpty").hidden = nearby.size > 0;
+  }
+}
+
 function renderScanAvailability() {
   const broken = !DEMO && localStorage.getItem(SCAN_BROKEN_KEY) === "1";
   $("scanBtn").hidden = broken;
@@ -681,6 +699,7 @@ function renderScanAvailability() {
 
 async function initAdvanced() {
   $("nearby").hidden = !CAN_SCAN && !DEMO;
+  showNearbySection();
   $("modeNote").hidden = DEMO || !window.isSecureContext || !("bluetooth" in navigator);
   $("modeText").textContent = ADVANCED ? t("modeAdvanced") : CAN_SCAN ? t("modeScanOnly") : t("modeBasic");
   $("flagRow").hidden = ADVANCED;
