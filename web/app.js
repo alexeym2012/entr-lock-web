@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=1.1.0";
-import { applyDocument, t } from "./i18n.js?v=1.1.0";
+} from "./entr.js?v=1.2.0";
+import { applyDocument, t } from "./i18n.js?v=1.2.0";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "1.1.0";
+const APP_VERSION = "1.2.0";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -171,6 +171,13 @@ async function pickDevice() {
     return { device, fresh: true };
   }
   if (device) return { device, fresh: false };
+  // The key's lock was connected before and the browser remembers it: no dialog needed.
+  const keyLock = creds?.serial && !target && !wantedDeviceId ? findLock(creds.serial) : null;
+  if (keyLock && permitted.has(keyLock.deviceId)) {
+    device = permitted.get(keyLock.deviceId);
+    log(`Using remembered device for ${lockLabel(keyLock)}`);
+    return { device, fresh: false };
+  }
   const showAll = new URLSearchParams(location.search).has("all"); // diagnostics: list every nearby device
   const optional = { optionalServices: [GATT.request, GATT.response, GATT.firmware] };
   try {
@@ -187,7 +194,7 @@ async function pickDevice() {
     device = await navigator.bluetooth.requestDevice({ filters: [{ name: "E" }, { name: "entr" }, { namePrefix: "ENTR" }], ...optional });
   }
   log(`Selected device: ${device.name ?? "unnamed"}`);
-  if (ADVANCED) rememberPermitted(device);
+  if (FEATURES.remembered) rememberPermitted(device);
   return { device, fresh: true };
 }
 
@@ -664,11 +671,16 @@ async function initAdvanced() {
     const yesNo = (v) => (v ? "yes" : "no");
     log(`Browser Bluetooth features: scanning ${yesNo(FEATURES.scan)}, remembered devices ${yesNo(FEATURES.remembered)}, signal watch ${yesNo(FEATURES.watch)}`);
   }
+  if (FEATURES.remembered) {
+    // Remembered devices connect without the Bluetooth dialog (works in Bluefy too, without scanning).
+    for (const dev of await navigator.bluetooth.getDevices()) rememberPermitted(dev);
+    log(`Remembered devices: ${permitted.size}`);
+    if (!ADVANCED) $("locksHintText").textContent = t("locksHintRemembered");
+    renderLocks();
+  }
   if (!CAN_SCAN) return;
   renderScanAvailability();
   if (!ADVANCED) return;
-  for (const dev of await navigator.bluetooth.getDevices()) rememberPermitted(dev);
-  log(`Advanced Bluetooth: ${permitted.size} remembered device(s)`);
   renderNearby();
   renderLocks();
 }

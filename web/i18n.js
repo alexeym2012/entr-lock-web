@@ -66,6 +66,7 @@ const STRINGS = {
     locksEmpty: "No locks yet. Tap “Choose another lock” to connect to one; it will be remembered here.",
     locksHint: "Chrome still asks you to pick the lock in its Bluetooth dialog; after that the app checks it's the one you meant.",
     locksHintAdvanced: "Locks you've connected to once connect with one tap, no Bluetooth dialog, and show their live signal. The name comes from the lock (as set in the ENTR app) unless you give it a nickname.",
+    locksHintRemembered: "Locks you've connected to once connect with one tap, without the Bluetooth list.",
     lockNamePlaceholder: "Nickname (optional)",
     defaultLockName: "ENTR …{tail}",
     connect: "Connect",
