@@ -28,7 +28,7 @@ const STRINGS = {
     unlocking: "Unlocking", locking: "Locking", reading: "Reading status", activating: "Redeeming code",
     unlockedAuto: "Unlocked. The lock will re-lock by itself (auto-lock).", unlockedMsg: "Unlocked.", lockedMsg: "Locked.",
     statusUpdated: "Status updated.",
-    needKey: "Add a key first (the “Key” section below).",
+    needKey: "Add a key first: Menu ☰ → Keys.",
     codeLen: "The activation code is exactly 6 characters.",
     replaceKey: "This browser already has a key. Replace it?",
     activated: "Done: key “{name}” ({role}) saved.",
@@ -37,6 +37,7 @@ const STRINGS = {
     wrongLock: "That's a different lock (serial {serial}). Tap again and pick another “E” or “entr”.",
     errNotFound: "No lock selected (or none nearby).",
     errNetwork: "Couldn't connect: the lock is out of range or busy with a phone. Try again.",
+    errBrowserCode: "The browser's Bluetooth failed (error {code}). Check that Bluetooth is on and that this browser may use it (on iPhone: Settings → Bluefy → Bluetooth), then try again.",
     errSecurity: "The browser blocked Bluetooth (HTTPS or localhost required).",
     lockErrors: {
       7: "wrong owner code", 9: "the lock rejected this key", 13: "unknown user", 14: "wrong activation code",

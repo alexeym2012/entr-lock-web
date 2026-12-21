@@ -18,6 +18,7 @@ let target = null; // saved lock the user asked to connect to, checked after the
 
 // Advanced Bluetooth (Chrome's experimental web platform flag): scanning, remembered devices, live signal.
 const ADVANCED = !DEMO && advancedBluetooth();
+const CHROMIUM = Boolean(navigator.userAgentData?.brands?.some((b) => /Chrom|Edge/.test(b.brand)));
 const FLAG_URLS = [
   "chrome://flags/#enable-experimental-web-platform-features",
   "chrome://flags/#enable-web-bluetooth-new-permissions-backend",
@@ -136,7 +137,14 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 
+/** Browsers usually reject with an Error, but some (Bluefy) reject with a bare number or string. */
+function describeError(err) {
+  if (err instanceof Error) return `${err.name}: ${err.message}`;
+  return `code ${JSON.stringify(err)}`;
+}
+
 function humanError(err) {
+  if (!(err instanceof Error) && (typeof err === "number" || typeof err === "string")) return t("errBrowserCode", { code: String(err) });
   if (err?.name === "NotFoundError") return t("errNotFound");
   if (err?.name === "NetworkError") return t("errNetwork");
   if (err?.name === "SecurityError") return t("errSecurity");
@@ -159,11 +167,20 @@ async function pickDevice() {
   }
   if (device) return { device, fresh: false };
   const showAll = new URLSearchParams(location.search).has("all"); // diagnostics: list every nearby device
-  device = await navigator.bluetooth.requestDevice({
-    ...(showAll ? { acceptAllDevices: true } : { filters: chooserFilters() }),
-    optionalServices: [GATT.request, GATT.response, GATT.firmware],
-    optionalManufacturerData: [MANUFACTURER_ID],
-  });
+  const optional = { optionalServices: [GATT.request, GATT.response, GATT.firmware] };
+  try {
+    device = await navigator.bluetooth.requestDevice({
+      ...(showAll ? { acceptAllDevices: true } : { filters: chooserFilters() }),
+      ...optional,
+      optionalManufacturerData: [MANUFACTURER_ID],
+    });
+  } catch (err) {
+    // The user closed the dialog or nothing was found: nothing to retry.
+    if (err?.name === "NotFoundError" || err?.name === "SecurityError") throw err;
+    // Some browsers (seen in Bluefy on iPhone) reject filters they don't support with a bare code.
+    log(`Bluetooth dialog failed (${describeError(err)}); retrying with name filters only`, "error");
+    device = await navigator.bluetooth.requestDevice({ filters: [{ name: "E" }, { name: "entr" }, { namePrefix: "ENTR" }], ...optional });
+  }
   log(`Selected device: ${device.name ?? "unnamed"}`);
   if (ADVANCED) rememberPermitted(device);
   return { device, fresh: true };
@@ -370,7 +387,7 @@ async function withLock(label, fn, { needCreds = true, admin = false } = {}) {
       renderSettingsAccess();
     }
     if (needCreds && creds && !creds.serial) device = null; // maybe a neighbour's lock: offer the chooser again
-    log(`Error: ${err?.name ?? ""} ${err?.message ?? err}`, "error");
+    log(`Error: ${describeError(err)}`, "error");
     setMessage(humanError(err), "error");
   } finally {
     try {
@@ -617,6 +634,8 @@ async function initAdvanced() {
   $("modeNote").hidden = DEMO || !window.isSecureContext || !("bluetooth" in navigator);
   $("modeText").textContent = ADVANCED ? t("modeAdvanced") : t("modeBasic");
   $("flagRow").hidden = ADVANCED;
+  // The flag hint only helps in Chrome and Edge; other Web Bluetooth browsers (Bluefy) can't use it.
+  if (!ADVANCED && !CHROMIUM) $("modeNote").hidden = true;
   $("locksHintText").textContent = ADVANCED ? t("locksHintAdvanced") : t("locksHint");
   $("flagUrl").replaceChildren(...FLAG_URLS.map((u) => Object.assign(document.createElement("div"), { textContent: u })));
   if (DEMO) {
