@@ -93,6 +93,7 @@ const STRINGS = {
     redeemAdminHint: "If the owner made you an admin, you'll choose your own admin password right after redeeming; you need it to manage users and settings.",
     activatedChoosePassword: "Key “{name}” saved. You're an admin: now choose your own admin password below (6 characters, a lowercase and an uppercase letter and a digit 1–9).",
     chooseAdminPasswordFirst: "Choose your admin password first (below). Your admin key needs its own password, not the owner's master password.",
+    passwordAlreadySet: "I've already set it",
     usersNoKey: "Add a key first (Keys tab).",
     usersNeedAdmin: "Managing users needs an admin or owner key. Yours is a user key.",
     usersTooManyFailures: "The lock refused the password three times, so this page stopped trying. Reload the page to try again.",

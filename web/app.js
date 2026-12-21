@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=1.3.0";
-import { applyDocument, t } from "./i18n.js?v=1.3.0";
+} from "./entr.js?v=1.3.1";
+import { applyDocument, t } from "./i18n.js?v=1.3.1";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "1.3.0";
+const APP_VERSION = "1.3.1";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -463,7 +463,8 @@ $("activate").onclick = () => {
     t("activating"),
     async (lock, sn) => {
       const fresh = await lock.redeem(code);
-      creds = { ...fresh, serial: sn.serial };
+      // A freshly redeemed admin key has no admin password yet; Set password flips this to true.
+      creds = { ...fresh, serial: sn.serial, ...(fresh.role === ROLE.admin ? { adminPasswordSet: false } : {}) };
       saveCreds();
       $("keyCode").value = "";
       log("Activation code redeemed");
@@ -754,9 +755,11 @@ function renderUsersAccess() {
   $("adminCodeSection").hidden = !(creds && creds.role === ROLE.admin);
   // Which password the lock expects depends on the key: admins have their own, the owner uses the master password.
   $("usersKeyNote").textContent = !creds ? "" : creds.role === ROLE.owner ? t("usersKeyOwner") : t("usersKeyAdmin");
-  const needsPassword = Boolean(creds && creds.role === ROLE.admin && !creds.adminPasswordSet);
+  // Only keys redeemed here are known to lack a password; keys from earlier versions have no flag at all.
+  const needsPassword = Boolean(creds && creds.role === ROLE.admin && creds.adminPasswordSet === false);
   $("usersKeyNote").classList.toggle("callout", needsPassword);
   if (needsPassword) $("usersKeyNote").textContent = t("chooseAdminPasswordFirst");
+  $("passwordAlreadySetRow").hidden = !needsPassword;
 }
 
 function renderUsers() {
@@ -861,6 +864,13 @@ $("copyCode").onclick = async () => {
   } catch {
     setMessage(t("copyFailed"), "error");
   }
+};
+
+$("passwordAlreadySet").onclick = () => {
+  creds.adminPasswordSet = true;
+  saveCreds();
+  renderUsersAccess();
+  $("adminCode").focus();
 };
 
 $("setAdmin").onclick = () => {
