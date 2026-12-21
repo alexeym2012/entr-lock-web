@@ -1,6 +1,6 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
-  advancedBluetooth, chooserFilters, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
+  advancedBluetooth, bluetoothFeatures, chooserFilters, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
 } from "./entr.js";
 import { applyDocument, t } from "./i18n.js";
 
@@ -18,6 +18,8 @@ let target = null; // saved lock the user asked to connect to, checked after the
 
 // Advanced Bluetooth (Chrome's experimental web platform flag): scanning, remembered devices, live signal.
 const ADVANCED = !DEMO && advancedBluetooth();
+const FEATURES = DEMO ? { scan: false, remembered: false, watch: false } : bluetoothFeatures();
+const CAN_SCAN = ADVANCED || FEATURES.scan; // scanning alone is enough for the nearby list
 const CHROMIUM = Boolean(navigator.userAgentData?.brands?.some((b) => /Chrom|Edge/.test(b.brand)));
 const FLAG_URLS = [
   "chrome://flags/#enable-experimental-web-platform-features",
@@ -638,12 +640,15 @@ function renderScanAvailability() {
 }
 
 async function initAdvanced() {
-  $("nearby").hidden = !ADVANCED && !DEMO;
+  $("nearby").hidden = !CAN_SCAN && !DEMO;
   $("modeNote").hidden = DEMO || !window.isSecureContext || !("bluetooth" in navigator);
-  $("modeText").textContent = ADVANCED ? t("modeAdvanced") : t("modeBasic");
+  $("modeText").textContent = ADVANCED ? t("modeAdvanced") : CAN_SCAN ? t("modeScanOnly") : t("modeBasic");
   $("flagRow").hidden = ADVANCED;
   // The flag hint only helps in Chrome and Edge; other Web Bluetooth browsers (Bluefy) can't use it.
-  if (!ADVANCED && !CHROMIUM) $("modeNote").hidden = true;
+  if (!ADVANCED && !CHROMIUM) {
+    $("modeNote").hidden = !CAN_SCAN;
+    $("flagRow").hidden = true;
+  }
   $("locksHintText").textContent = ADVANCED ? t("locksHintAdvanced") : t("locksHint");
   $("flagUrl").replaceChildren(...FLAG_URLS.map((u) => Object.assign(document.createElement("div"), { textContent: u })));
   if (DEMO) {
@@ -651,8 +656,13 @@ async function initAdvanced() {
     renderNearby();
     return;
   }
-  if (!ADVANCED) return;
+  if ("bluetooth" in navigator) {
+    const yesNo = (v) => (v ? "yes" : "no");
+    log(`Browser Bluetooth features: scanning ${yesNo(FEATURES.scan)}, remembered devices ${yesNo(FEATURES.remembered)}, signal watch ${yesNo(FEATURES.watch)}`);
+  }
+  if (!CAN_SCAN) return;
   renderScanAvailability();
+  if (!ADVANCED) return;
   for (const dev of await navigator.bluetooth.getDevices()) rememberPermitted(dev);
   log(`Advanced Bluetooth: ${permitted.size} remembered device(s)`);
   renderNearby();

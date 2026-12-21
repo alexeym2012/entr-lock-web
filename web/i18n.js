@@ -162,6 +162,7 @@ const STRINGS = {
     notSeen: "not seen nearby right now",
     lockState: { initialized: "set up", uninitialized: "not set up", "keys pending": "waiting for a key", "fast keys pending": "waiting for a key", uncalibrated: "not calibrated" },
     modeAdvanced: "Advanced Bluetooth is on: nearby scan, signal strength and one-tap connect.",
+    modeScanOnly: "This browser can scan for nearby locks (tap Scan), but can't remember them: each connection goes through the Bluetooth list.",
     modeBasic: "Basic Bluetooth mode. For nearby locks with names, live signal and one-tap connect, enable these two flags in Chrome (set each to Enabled), then relaunch:",
     pickedOtherDevice: "In Chrome's list you picked a different lock than the one you tapped. Its details are below.",
     flagCopied: "Copied. Paste it into Chrome's address bar.",

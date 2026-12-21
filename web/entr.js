@@ -727,6 +727,16 @@ export class EntrSession {
 export const LOCK_STATE = Object.freeze({ 0: "uninitialized", 1: "initialized", 2: "keys pending", 3: "fast keys pending", 4: "uncalibrated" });
 
 /** Is advanced Bluetooth available (scanning, remembered devices)? Needs Chrome's experimental web platform flag. */
+/** Which optional Web Bluetooth features this browser offers (each may exist without the others). */
+export function bluetoothFeatures() {
+  const bt = navigator.bluetooth;
+  return {
+    scan: Boolean(bt && typeof bt.requestLEScan === "function"),
+    remembered: Boolean(bt && typeof bt.getDevices === "function"),
+    watch: typeof globalThis.BluetoothDevice === "function" && typeof BluetoothDevice.prototype.watchAdvertisements === "function",
+  };
+}
+
 export function advancedBluetooth() {
   const bt = navigator.bluetooth;
   return Boolean(bt && typeof bt.requestLEScan === "function" && typeof bt.getDevices === "function");
