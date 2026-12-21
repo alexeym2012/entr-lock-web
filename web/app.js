@@ -1,0 +1,1196 @@
+import {
+  BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
+  advancedBluetooth, chooserFilters, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
+} from "./entr.js";
+import { applyDocument, t } from "./i18n.js";
+
+const $ = (id) => document.getElementById(id);
+const CREDS_KEY = "entr.creds";
+const STATUS_KEY = "entr.lastStatus";
+const LOCKS_KEY = "entr.locks";
+const DEMO = new URLSearchParams(location.search).has("demo");
+
+let creds = DEMO ? demoCreds() : JSON.parse(localStorage.getItem(CREDS_KEY) || "null");
+let device = null;
+let busy = false;
+let currentSerial = null; // serial of the lock in the current or last connection
+let target = null; // saved lock the user asked to connect to, checked after the Bluetooth dialog
+
+// Advanced Bluetooth (Chrome's experimental web platform flag): scanning, remembered devices, live signal.
+const ADVANCED = !DEMO && advancedBluetooth();
+const FLAG_URLS = [
+  "chrome://flags/#enable-experimental-web-platform-features",
+  "chrome://flags/#enable-web-bluetooth-new-permissions-backend",
+];
+const permitted = new Map(); // Chrome device id → BluetoothDevice this site may use without the dialog
+const nearby = new Map(); // Chrome device id → latest advertisement info from a scan
+const signals = new Map(); // Chrome device id → { rssi, at } for remembered devices
+let preselected = null; // device to use for the next connection instead of opening Chrome's dialog
+let wantedDeviceId = null; // device tapped in the nearby list, checked against what's picked in Chrome's dialog
+let stopScan = null;
+const SCAN_BROKEN_KEY = "entr.scanUnsupported"; // set when this browser cancels scans instantly (Chrome on macOS)
+
+// Locks this browser has identified, newest first:
+// { serial, deviceId, btName, firmware, version, nickname, firstSeen, lastSeen, lastState, keyFits }
+let locks = DEMO ? demoLocks() : JSON.parse(localStorage.getItem(LOCKS_KEY) || "[]");
+
+function saveLocks() {
+  if (!DEMO) localStorage.setItem(LOCKS_KEY, JSON.stringify(locks));
+  renderLocks();
+}
+
+const findLock = (serial) => locks.find((l) => l.serial === serial);
+
+/** Remember a lock that answered as an ENTR lock (version and serial number read successfully). */
+function rememberLock(info) {
+  const now = Date.now();
+  const known = findLock(info.serial);
+  const entry = { nickname: "", firstSeen: now, ...known, ...info, lastSeen: now };
+  locks = [entry, ...locks.filter((l) => l.serial !== info.serial)];
+  saveLocks();
+  return entry;
+}
+
+function updateLock(serial, fields) {
+  const entry = findLock(serial);
+  if (!entry) return;
+  Object.assign(entry, fields);
+  saveLocks();
+}
+
+// Your nickname, else the name the lock advertises (from the ENTR app), else the end of its serial number.
+const lockLabel = (l) => l?.nickname?.trim() || l?.advertisedName || t("defaultLockName", { tail: (l?.serial ?? "").slice(-4) });
+
+// ---------- UI helpers ----------
+
+function log(msg, level = "info") {
+  const line = `${new Date().toLocaleTimeString()}  ${msg}`;
+  $("log").textContent = `${line}\n${$("log").textContent}`.slice(0, 20000);
+  (level === "error" ? console.error : console.log)(`[entr] ${msg}`);
+}
+
+function setMessage(text, kind = "info") {
+  const el = $("message");
+  el.textContent = text;
+  el.dataset.kind = kind;
+}
+
+/** No Bluetooth on this page at all: grey out the controls (without the "busy" hourglass). */
+function disableBluetoothControls() {
+  for (const b of document.querySelectorAll("button[data-lock], #scanBtn")) b.disabled = true;
+  document.body.classList.add("no-bluetooth");
+}
+
+function setBusy(on) {
+  busy = on;
+  document.body.classList.toggle("busy", on);
+  const off = document.body.classList.contains("no-bluetooth");
+  for (const b of document.querySelectorAll("button[data-lock]")) b.disabled = on || off;
+}
+
+const roleName = (role) => t(`roles.${role}`) || `role ${role}`;
+
+function saveCreds() {
+  if (!DEMO) {
+    if (creds) localStorage.setItem(CREDS_KEY, JSON.stringify(creds));
+    else localStorage.removeItem(CREDS_KEY);
+  }
+  renderKey();
+}
+
+function renderKey() {
+  const has = Boolean(creds);
+  $("keyInfo").innerHTML = has
+    ? t("keyInfo", { name: escapeHtml(keyHolder(creds)), role: escapeHtml(roleName(creds.role)) }) +
+      (creds.serial ? t("keyLinked", { serial: escapeHtml(creds.serial) }) : t("keyNotLinked"))
+    : t("keyNone");
+  $("forget").hidden = !has;
+  $("controls").classList.toggle("disabled", !has);
+  $("noKeyBanner").hidden = has || DEMO;
+  renderUsersAccess();
+  renderSettingsAccess();
+  $("menuDot").hidden = has || DEMO;
+}
+
+function renderStatus(st, when) {
+  if (!st) return;
+  $("stLock").textContent = st.locked ? t("locked") : t("unlocked");
+  $("stLock").dataset.state = st.locked ? "ok" : "warn";
+  $("stDoor").textContent = st.doorClosed ? t("doorClosed") : t("doorOpen");
+  $("stDoor").dataset.state = st.doorClosed ? "ok" : "warn";
+  $("stBattery").textContent =
+    (st.batteryPercentage != null ? `${st.batteryPercentage}%` : st.batteryState) + (st.charging ? " ⚡" : "");
+  $("stBattery").dataset.state = st.batteryState === "low" ? "warn" : "ok";
+  $("stAuto").textContent = st.autoLock ? t("on") : t("off");
+  $("stWhen").textContent = t("updated", { time: new Date(when).toLocaleString() });
+}
+
+function showStatus(st) {
+  const when = Date.now();
+  if (currentSerial) updateLock(currentSerial, { lastState: st, lastSeen: when });
+  if (!DEMO) localStorage.setItem(STATUS_KEY, JSON.stringify({ st, when }));
+  renderStatus(st, when);
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
+function humanError(err) {
+  if (err?.name === "NotFoundError") return t("errNotFound");
+  if (err?.name === "NetworkError") return t("errNetwork");
+  if (err?.name === "SecurityError") return t("errSecurity");
+  if (err instanceof LockRefused) {
+    const known = t(`lockErrors.${err.code}`);
+    return known !== `lockErrors.${err.code}` ? known : t("lockErrGeneric", { code: `${err.category}/${err.code}` });
+  }
+  return err?.message || String(err);
+}
+
+// ---------- lock session ----------
+
+/** Returns { device, fresh }; `fresh` means the user just picked it in Chrome's Bluetooth dialog. */
+async function pickDevice() {
+  if (preselected) {
+    device = preselected;
+    preselected = null;
+    log(`Using remembered device: ${device.name ?? "unnamed"}`);
+    return { device, fresh: true };
+  }
+  if (device) return { device, fresh: false };
+  const showAll = new URLSearchParams(location.search).has("all"); // diagnostics: list every nearby device
+  device = await navigator.bluetooth.requestDevice({
+    ...(showAll ? { acceptAllDevices: true } : { filters: chooserFilters() }),
+    optionalServices: [GATT.request, GATT.response, GATT.firmware],
+    optionalManufacturerData: [MANUFACTURER_ID],
+  });
+  log(`Selected device: ${device.name ?? "unnamed"}`);
+  if (ADVANCED) rememberPermitted(device);
+  return { device, fresh: true };
+}
+
+/**
+ * Inspect a lock the user just picked: identity, whether the saved key fits, and its state.
+ * Shows everything in the "Selected lock" card. Returns true when the saved key works with it.
+ */
+async function describeLock(lock, info, { tryKey }) {
+  let match;
+  let state = null;
+  if (!creds) match = "noKey";
+  else if (creds.serial && creds.serial !== info.serial) match = "otherLock";
+  else if (!tryKey) match = creds.serial ? "yours" : "untested";
+  else {
+    try {
+      await lock.resume(creds);
+      state = await lock.readState();
+      match = creds.serial ? "yours" : "works";
+      showStatus(state);
+      if (!creds.serial) {
+        creds.serial = info.serial;
+        saveCreds();
+        log(`Key linked to lock ${info.serial}`);
+      }
+    } catch (err) {
+      log(`The saved key didn't work with this lock: ${err.message}`, "error");
+      match = "keyRejected";
+    }
+  }
+  const keyFits = match === "yours" || match === "works";
+  updateLock(info.serial, { keyFits: keyFits || (match === "untested" ? findLock(info.serial)?.keyFits : false) });
+  renderDetails({ ...info, nickname: findLock(info.serial)?.nickname, match, state, otherSerial: creds?.serial, checkedAt: Date.now() });
+  return keyFits;
+}
+
+function renderDetails(d) {
+  const yesNo = (v) => (v ? t("yes") : t("no"));
+  const rows = [
+    [t("dNick"), lockLabel({ nickname: d.nickname, serial: d.serial })],
+    [t("dName"), d.name || "—"],
+    [t("dSerial"), d.serial],
+    [t("dType"), d.firmware],
+    [t("dProtocol"), d.version],
+  ];
+  if (d.deviceId) rows.push([t("dDeviceId"), d.deviceId]);
+  if (d.state) {
+    const st = d.state;
+    rows.push(
+      [t("lock"), st.locked ? t("locked") : t("unlocked")],
+      [t("door"), st.doorClosed ? t("doorClosed") : t("doorOpen")],
+      [t("battery"), (st.batteryPercentage != null ? `${st.batteryPercentage}%` : st.batteryState) + (st.charging ? ` (${t("charging")})` : "")],
+      [t("autoLock"), st.autoLock ? t("on") : t("off")],
+      [t("dSound"), st.muted ? t("muted") : st.volume],
+    );
+    if (st.passcodeRequired !== undefined) rows.push([t("dCode"), yesNo(st.passcodeRequired)]);
+  }
+  rows.push([t("dChecked"), new Date(d.checkedAt).toLocaleString()]);
+  const match = $("dMatch");
+  match.textContent = t(`match.${d.match}`, { serial: d.otherSerial ?? "" });
+  match.dataset.kind = d.match === "yours" || d.match === "works" ? "ok" : d.match === "noKey" || d.match === "untested" ? "info" : "error";
+  $("dList").replaceChildren(
+    ...rows.flatMap(([k, v]) => {
+      const dt = document.createElement("dt");
+      dt.textContent = k;
+      const dd = document.createElement("dd");
+      dd.textContent = v;
+      return [dt, dd];
+    }),
+  );
+  $("lockDetails").hidden = false;
+}
+
+function renderLocks() {
+  const list = $("lockList");
+  $("locksEmpty").hidden = locks.length > 0;
+  list.replaceChildren(
+    ...locks.map((l) => {
+      const li = document.createElement("li");
+      li.className = "lock-item";
+      if (l.serial === currentSerial) li.classList.add("current");
+
+      const head = document.createElement("div");
+      head.className = "lock-head";
+      const title = document.createElement("b");
+      title.textContent = lockLabel(l);
+      head.append(title);
+      if (creds?.serial === l.serial || l.keyFits) {
+        const badge = document.createElement("span");
+        badge.className = "badge";
+        badge.textContent = t("yourKey");
+        head.append(badge);
+      }
+
+      const meta = document.createElement("div");
+      meta.className = "lock-meta";
+      const st = l.lastState;
+      const parts = [
+        `${t("dSerial")}: ${l.serial}`,
+        `${l.firmware} · ${t("protocolShort")} ${l.version}`,
+        `${t("dName")}: “${l.btName || "—"}”`,
+        l.deviceId ? `${t("dDeviceId")}: ${l.deviceId}` : null,
+        st ? `${st.locked ? t("locked") : t("unlocked")} · ${st.batteryPercentage != null ? `${st.batteryPercentage}%` : st.batteryState}` : null,
+        ADVANCED ? signalText(l.deviceId) : null,
+        t("lastSeen", { time: new Date(l.lastSeen).toLocaleString() }),
+      ].filter(Boolean);
+      meta.replaceChildren(...parts.map((p) => Object.assign(document.createElement("div"), { textContent: p })));
+
+      const row = document.createElement("div");
+      row.className = "row";
+      const name = Object.assign(document.createElement("input"), { value: l.nickname || "", placeholder: t("lockNamePlaceholder") });
+      name.setAttribute("aria-label", t("lockNamePlaceholder"));
+      name.onchange = () => updateLock(l.serial, { nickname: name.value.trim() });
+      const connect = Object.assign(document.createElement("button"), { textContent: t("connect") });
+      connect.dataset.lock = "";
+      connect.disabled = busy || document.body.classList.contains("no-bluetooth");
+      connect.onclick = () => {
+        closeDrawer();
+        target = l;
+        device = null;
+        preselected = permitted.get(l.deviceId) ?? null; // advanced mode: no dialog for a remembered lock
+        withLock(t("connecting"), async () => {}, { needCreds: Boolean(creds) });
+      };
+      const forget = Object.assign(document.createElement("button"), { textContent: t("forgetLock"), className: "small" });
+      forget.onclick = () => {
+        locks = locks.filter((x) => x.serial !== l.serial);
+        saveLocks();
+      };
+      row.append(name, connect, forget);
+      li.append(head, meta, row);
+      return li;
+    }),
+  );
+}
+
+const MAX_ADMIN_FAILURES = 3;
+let adminFailures = 0; // refused admin-password commands in this page session
+
+async function withLock(label, fn, { needCreds = true, admin = false } = {}) {
+  if (busy) return;
+  if (needCreds && !creds) {
+    setMessage(t("needKey"), "error");
+    return;
+  }
+  setBusy(true);
+  setMessage(`${label}…`);
+  let lock;
+  try {
+    const picked = DEMO ? { device: { name: "entr", id: "demo-device-1" }, fresh: false } : await pickDevice();
+    lock = DEMO ? new DemoLock(log) : new EntrSession(picked.device, log);
+    await lock.connect();
+    const version = await lock.readVersion();
+    const sn = await lock.readSerial();
+    log(`Serial number: ${sn.serial} (${sn.firmware}), communication version ${version}`);
+    currentSerial = sn.serial;
+    const info = { serial: sn.serial, firmware: sn.firmware, version, btName: picked.device.name ?? "", deviceId: picked.device.id ?? "" };
+    rememberLock(info);
+    const wanted = target;
+    target = null;
+    const wantedId = wantedDeviceId;
+    wantedDeviceId = null;
+    const pickedOther = wanted && wanted.serial !== sn.serial;
+    const pickedOtherDevice = !wanted && wantedId && picked.device.id && wantedId !== picked.device.id;
+
+    if (picked.fresh) {
+      // A lock was just picked: show what it is first. Commands run on the next tap, once the user has checked.
+      const ok = await describeLock(lock, { ...info, name: info.btName }, { tryKey: needCreds });
+      if (pickedOther) {
+        setMessage(t("pickedOther", { got: sn.serial, name: lockLabel(wanted), want: wanted.serial }), "error");
+        if (needCreds) return;
+      }
+      if (pickedOtherDevice) {
+        setMessage(t("pickedOtherDevice"), "error");
+        if (needCreds) return;
+      }
+      if (needCreds) {
+        if (!ok) device = null; // not usable with this key: offer the dialog again next time
+        if (!pickedOther) setMessage(ok ? t("lockPicked") : t("lockPickedNoKey"), ok ? "ok" : "error");
+        return;
+      }
+    }
+
+    if (needCreds) {
+      if (creds.serial && creds.serial !== sn.serial) {
+        device = null;
+        throw new Error(t("wrongLock", { serial: sn.serial }));
+      }
+      log("Restoring the session with the saved key…");
+      const st = await lock.resume(creds);
+      if (st) showStatus(st);
+    }
+    await fn(lock, sn);
+    // Link the key to this lock only after an encrypted command succeeded with it.
+    if (needCreds && creds && !creds.serial) {
+      creds.serial = sn.serial;
+      saveCreds();
+      log(`Key linked to lock ${sn.serial}`);
+    }
+  } catch (err) {
+    if (admin && err instanceof LockRefused) {
+      adminFailures += 1;
+      renderUsersAccess();
+      renderSettingsAccess();
+    }
+    if (needCreds && creds && !creds.serial) device = null; // maybe a neighbour's lock: offer the chooser again
+    log(`Error: ${err?.name ?? ""} ${err?.message ?? err}`, "error");
+    setMessage(humanError(err), "error");
+  } finally {
+    try {
+      lock?.disconnect();
+    } catch {}
+    setBusy(false);
+  }
+}
+
+async function statusAfterMotor(lock) {
+  try {
+    showStatus(await lock.readStateWhenIdle());
+  } catch (err) {
+    log(`Could not read the status after the command: ${err.message}`, "error");
+  }
+}
+
+// ---------- actions ----------
+
+$("open").onclick = () =>
+  withLock(t("unlocking"), async (lock) => {
+    await lock.unlock(creds);
+    setMessage(lock.state?.autoLock ? t("unlockedAuto") : t("unlockedMsg"), "ok");
+    log("Unlock confirmed");
+    await statusAfterMotor(lock);
+  });
+
+$("close").onclick = () =>
+  withLock(t("locking"), async (lock) => {
+    await lock.lock(creds);
+    setMessage(t("lockedMsg"), "ok");
+    log("Lock confirmed");
+    await statusAfterMotor(lock);
+  });
+
+$("refresh").onclick = () =>
+  withLock(t("reading"), async (lock) => {
+    showStatus(await lock.readState());
+    setMessage(t("statusUpdated"), "ok");
+  });
+
+$("pick").onclick = () => {
+  device = null;
+  target = null;
+  withLock(t("connecting"), async () => {}, { needCreds: Boolean(creds) });
+};
+
+$("activate").onclick = () => {
+  const code = $("keyCode").value.trim();
+  if (code.length !== 6) return setMessage(t("codeLen"), "error");
+  if (creds && !confirm(t("replaceKey"))) return;
+  withLock(
+    t("activating"),
+    async (lock, sn) => {
+      const fresh = await lock.redeem(code);
+      creds = { ...fresh, serial: sn.serial };
+      saveCreds();
+      $("keyCode").value = "";
+      setMessage(t("activated", { name: keyHolder(creds), role: roleName(creds.role) }), "ok");
+      closeDrawer();
+      log("Activation code redeemed");
+    },
+    { needCreds: false },
+  );
+};
+
+$("forget").onclick = () => {
+  if (!confirm(t("forgetConfirm"))) return;
+  creds = null;
+  saveCreds();
+  setMessage(t("forgotten"));
+};
+
+localStorage.removeItem("entr.lockName"); // setting from earlier versions
+
+
+// ---------- nearby locks and signal (advanced Bluetooth) ----------
+
+function bars(rssi) {
+  const level = rssi == null ? 0 : rssi > -60 ? 4 : rssi > -70 ? 3 : rssi > -80 ? 2 : 1;
+  const el = Object.assign(document.createElement("span"), { className: "bars", title: rssi == null ? "" : `${rssi} dBm` });
+  for (let i = 1; i <= 4; i++) el.append(Object.assign(document.createElement("i"), { className: i <= level ? "on" : "" }));
+  return el;
+}
+
+function signalText(deviceId) {
+  const seen = signals.get(deviceId) ?? (nearby.get(deviceId) && { rssi: nearby.get(deviceId).rssi, at: nearby.get(deviceId).seenAt });
+  if (!seen || Date.now() - seen.at > 60000) return t("notSeen");
+  return t("inRange", { n: seen.rssi });
+}
+
+const savedByDevice = (id) => locks.find((l) => l.deviceId && l.deviceId === id);
+
+function rememberPermitted(dev) {
+  if (!dev?.id || permitted.has(dev.id)) return;
+  permitted.set(dev.id, dev);
+  watchSignal(dev);
+}
+
+/**
+ * Follow a remembered device's advertisements to show whether it's in range and how strong its signal is.
+ * Chrome on macOS delivers them in bursts after (re)starting the watch, so restart it every few seconds
+ * while the page is visible.
+ */
+const WATCH_CYCLE_MS = 12000;
+function watchSignal(dev) {
+  if (typeof dev.watchAdvertisements !== "function") return;
+  dev.addEventListener("advertisementreceived", (e) => {
+    signals.set(dev.id, { rssi: e.rssi, at: Date.now() });
+    const info = readAdvertisement(e);
+    if (info) {
+      // Remembered locks also feed the nearby list, which matters where scanning doesn't work (Chrome on macOS).
+      const prev = nearby.get(dev.id);
+      nearby.set(dev.id, { ...prev, ...info, device: dev, lockName: info.lockName ?? prev?.lockName ?? null, state: info.state ?? prev?.state ?? null });
+      const saved = savedByDevice(dev.id);
+      if (saved && info.lockName && saved.advertisedName !== info.lockName) updateLock(saved.serial, { advertisedName: info.lockName });
+    }
+    scheduleRender();
+  });
+  const cycle = async () => {
+    if (document.visibilityState !== "visible") return setTimeout(cycle, WATCH_CYCLE_MS);
+    const stop = new AbortController();
+    try {
+      await dev.watchAdvertisements({ signal: stop.signal });
+    } catch (err) {
+      log(`Can't follow the signal of ${dev.name ?? "a lock"}: ${err.message}`);
+      return;
+    }
+    setTimeout(() => {
+      stop.abort();
+      setTimeout(cycle, 1000);
+    }, WATCH_CYCLE_MS);
+  };
+  cycle();
+}
+
+let renderPending = false;
+function scheduleRender() {
+  if (renderPending) return;
+  renderPending = true;
+  setTimeout(() => {
+    renderPending = false;
+    renderNearby();
+    renderLocks();
+  }, 1000);
+}
+
+function renderNearby() {
+  const items = [...nearby.values()].sort((a, b) => (b.rssi ?? -999) - (a.rssi ?? -999));
+  $("nearbyEmpty").hidden = items.length > 0 || Boolean(stopScan) || localStorage.getItem(SCAN_BROKEN_KEY) === "1";
+  $("nearbyList").replaceChildren(
+    ...items.map((n, index) => {
+      const saved = savedByDevice(n.deviceId);
+      const li = Object.assign(document.createElement("li"), { className: "near-item" });
+      const left = Object.assign(document.createElement("div"), { className: "who" });
+      const title = document.createElement("b");
+      // Same naming everywhere: your nickname, else the name the lock advertises.
+      title.textContent = (saved && lockLabel({ ...saved, advertisedName: n.lockName ?? saved.advertisedName })) || n.lockName || `“${n.btName || "?"}”`;
+      const sub = document.createElement("small");
+      const parts = [
+        n.rssi != null ? `${n.rssi} dBm` : null,
+        saved?.nickname && n.lockName && n.lockName !== saved.nickname ? t("entrName", { name: n.lockName }) : null,
+        n.state ? t(`lockState.${n.state}`) || n.state : null,
+        saved ? `${t("dSerial")} ${saved.serial}` : null,
+        n.btName && n.lockName ? `Bluetooth “${n.btName}”` : null,
+      ].filter(Boolean);
+      sub.textContent = parts.join(" · ");
+      left.append(title, sub);
+      const badges = Object.assign(document.createElement("div"), { className: "badges" });
+      if (index === 0 && n.rssi != null) badges.append(Object.assign(document.createElement("span"), { className: "badge", textContent: t("closest") }));
+      if (saved && (saved.keyFits || creds?.serial === saved.serial)) badges.append(Object.assign(document.createElement("span"), { className: "badge", textContent: t("yourKey") }));
+      const connect = Object.assign(document.createElement("button"), { textContent: t("connect") });
+      connect.dataset.lock = "";
+      connect.disabled = busy || document.body.classList.contains("no-bluetooth");
+      connect.onclick = () => {
+        target = saved ?? null;
+        device = null;
+        preselected = permitted.get(n.deviceId) ?? null;
+        wantedDeviceId = n.deviceId;
+        withLock(t("connecting"), async () => {}, { needCreds: Boolean(creds) });
+      };
+      li.append(bars(n.rssi), left, badges, connect);
+      return li;
+    }),
+  );
+}
+
+async function toggleScan() {
+  if (stopScan) {
+    stopScan();
+    stopScan = null;
+    $("scanBtn").textContent = t("scan");
+    renderNearby();
+    return;
+  }
+  // Chrome on some platforms (seen on macOS) never shows the scan permission prompt: say so instead of hanging.
+  const noPrompt = setTimeout(() => {
+    log("No answer to the scan request after 10 s", "error");
+    setMessage(t("scanNoPrompt"), "error");
+  }, 10000);
+  const acceptAll = new URLSearchParams(location.search).has("scanall"); // diagnostics: scan without filters
+  const startedAt = performance.now();
+  log(`Scan requested${acceptAll ? " (all advertisements)" : ""}`);
+  try {
+    stopScan = await scanForLocks((info) => {
+      const prev = nearby.get(info.deviceId);
+      nearby.set(info.deviceId, { ...prev, ...info, lockName: info.lockName ?? prev?.lockName ?? null, state: info.state ?? prev?.state ?? null });
+      if (!prev) log(`Found ${info.lockName ?? info.btName} (${info.rssi} dBm)`);
+      scheduleRender();
+    }, { acceptAll });
+    clearTimeout(noPrompt);
+    log(`Scan started after ${Math.round(performance.now() - startedAt)} ms`);
+    $("scanBtn").textContent = t("stopScan");
+    setMessage(t("scanning"));
+    renderNearby();
+    // Scanning costs battery on both sides: stop after half a minute.
+    setTimeout(() => stopScan && toggleScan(), 30000);
+  } catch (err) {
+    clearTimeout(noPrompt);
+    stopScan = null;
+    const elapsed = Math.round(performance.now() - startedAt);
+    log(`Scan failed after ${elapsed} ms: ${err.name} ${err.message}`, "error");
+    // Chrome on macOS cancels the scan instantly, before anyone could answer the prompt: scanning doesn't work there.
+    if (err.name === "InvalidStateError" && elapsed < 500) {
+      localStorage.setItem(SCAN_BROKEN_KEY, "1");
+      renderScanAvailability();
+      setMessage("");
+      return;
+    }
+    const declined = err.name === "NotAllowedError" || err.name === "InvalidStateError";
+    setMessage(declined ? t("scanDenied") : humanError(err), "error");
+  }
+}
+
+function renderScanAvailability() {
+  const broken = !DEMO && localStorage.getItem(SCAN_BROKEN_KEY) === "1";
+  $("scanBtn").hidden = broken;
+  $("scanBroken").hidden = !broken;
+  if (broken) $("nearbyEmpty").hidden = true;
+}
+
+async function initAdvanced() {
+  $("nearby").hidden = !ADVANCED && !DEMO;
+  $("modeNote").hidden = DEMO || !window.isSecureContext || !("bluetooth" in navigator);
+  $("modeText").textContent = ADVANCED ? t("modeAdvanced") : t("modeBasic");
+  $("flagRow").hidden = ADVANCED;
+  $("locksHintText").textContent = ADVANCED ? t("locksHintAdvanced") : t("locksHint");
+  $("flagUrl").replaceChildren(...FLAG_URLS.map((u) => Object.assign(document.createElement("div"), { textContent: u })));
+  if (DEMO) {
+    for (const n of demoNearby()) nearby.set(n.deviceId, n);
+    renderNearby();
+    return;
+  }
+  if (!ADVANCED) return;
+  renderScanAvailability();
+  for (const dev of await navigator.bluetooth.getDevices()) rememberPermitted(dev);
+  log(`Advanced Bluetooth: ${permitted.size} remembered device(s)`);
+  renderNearby();
+  renderLocks();
+}
+
+$("scanBtn").onclick = () => (DEMO ? setMessage(t("demoScan")) : toggleScan());
+$("scanRetry").onclick = () => {
+  localStorage.removeItem(SCAN_BROKEN_KEY);
+  renderScanAvailability();
+};
+$("copyFlag").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(FLAG_URLS.join("\n"));
+    setMessage(t("flagCopied"), "ok");
+  } catch {
+    setMessage(t("copyFailed"), "error");
+  }
+};
+// Never leave the lock connected when the page goes away: it can't talk to anything else meanwhile.
+window.addEventListener("pagehide", () => {
+  if (device?.gatt?.connected) device.gatt.disconnect();
+});
+
+// ---------- users (admin or owner key) ----------
+
+let users = [];
+
+const isAdminKey = () => creds && (creds.role === ROLE.admin || creds.role === ROLE.owner);
+
+// Users and Settings share one session-only admin password.
+for (const input of document.querySelectorAll(".admin-code")) {
+  input.addEventListener("input", () => {
+    for (const other of document.querySelectorAll(".admin-code")) if (other !== input) other.value = input.value;
+  });
+}
+
+function adminCodeOrComplain(field = "adminCode") {
+  const code = $(field).value;
+  if (code.length !== 6) {
+    setMessage(t("adminPasswordNeeded"), "error");
+    $(field).focus();
+    return null;
+  }
+  return code;
+}
+
+/** Show or hide the Users panel parts for the current key, and stop after repeated wrong passwords. */
+function renderUsersAccess() {
+  const note = $("usersNeedAdmin");
+  let reason = null;
+  if (!creds) reason = t("usersNoKey");
+  else if (!isAdminKey()) reason = t("usersNeedAdmin");
+  else if (adminFailures >= MAX_ADMIN_FAILURES) reason = t("usersTooManyFailures");
+  note.textContent = reason ?? "";
+  note.hidden = !reason;
+  $("usersBody").hidden = Boolean(reason);
+  $("adminCodeSection").hidden = !(creds && creds.role === ROLE.admin);
+}
+
+function renderUsers() {
+  const me = creds ? keyHolder(creds) : "";
+  $("userList").replaceChildren(
+    ...users.map((u) => {
+      const li = document.createElement("li");
+      li.className = "user-item";
+      const who = document.createElement("div");
+      who.className = "who";
+      const name = document.createElement("b");
+      name.textContent = u.name + (u.name === me ? ` (${t("you")})` : "");
+      const role = document.createElement("small");
+      role.textContent = t(`roles.${u.role}`) || `role ${u.role}`;
+      who.append(name, role);
+      const stateKey = { [KEY_STATE.enabled]: "enabled", [KEY_STATE.disabled]: "disabled", [KEY_STATE.pending]: "pending" }[u.state] ?? "unknown";
+      const state = Object.assign(document.createElement("span"), { className: `state ${stateKey}`, textContent: t(`userState.${stateKey}`) });
+      const top = Object.assign(document.createElement("div"), { className: "user-top" });
+      top.append(who, state);
+      li.append(top);
+      const actions = Object.assign(document.createElement("div"), { className: "user-actions" });
+
+      // The owner and your own key are managed elsewhere: changing them here could lock you out.
+      if (u.role !== ROLE.owner && u.name !== me) {
+        if (u.state !== KEY_STATE.pending) {
+          const toggle = document.createElement("button");
+          const enable = u.state === KEY_STATE.disabled;
+          toggle.textContent = enable ? t("enable") : t("disable");
+          toggle.dataset.lock = "";
+          toggle.onclick = () => userAction(enable ? "enableUser" : "disableUser", u, enable ? t("enabling") : t("disabling"));
+          actions.append(toggle);
+        }
+        const del = document.createElement("button");
+        del.textContent = u.state === KEY_STATE.pending ? t("cancelInvite") : t("delete");
+        del.dataset.lock = "";
+        del.onclick = () => {
+          if (confirm(t("deleteConfirm", { name: u.name }))) userAction("deleteUser", u, t("deleting"));
+        };
+        actions.append(del);
+        li.append(actions);
+      }
+      return li;
+    }),
+  );
+  for (const b of $("userList").querySelectorAll("button")) b.disabled = busy;
+}
+
+async function refreshUsers(lock, code) {
+  users = await lock.listUsers(code, creds);
+  adminFailures = 0;
+  renderUsers();
+}
+
+function userAction(method, user, label) {
+  const code = adminCodeOrComplain();
+  if (!code) return;
+  withLock(label, async (lock) => {
+    await lock[method](code, creds, user);
+    await refreshUsers(lock, code);
+    setMessage(t("userUpdated", { name: user.name }), "ok");
+  }, { admin: true });
+}
+
+$("loadUsers").onclick = () => {
+  const code = adminCodeOrComplain();
+  if (!code) return;
+  withLock(t("loadingUsers"), async (lock) => {
+    await refreshUsers(lock, code);
+    setMessage(t("usersLoaded", { count: users.length }), "ok");
+  }, { admin: true });
+};
+
+$("createUser").onclick = () => {
+  const code = adminCodeOrComplain();
+  if (!code) return;
+  const name = $("newUserName").value.trim();
+  if (!name || name.length > 16 || /[^\x20-\x7e]/.test(name)) return setMessage(t("badUserName"), "error");
+  if (users.some((u) => u.name === name)) return setMessage(t("userExists", { name }), "error");
+  const role = Number($("newUserRole").value);
+  const hours = Number($("newUserHours").value);
+  const keyCode = makeKeyCode();
+  withLock(t("creatingUser"), async (lock) => {
+    await lock.createUser(code, creds, { name, code: keyCode, role, hours });
+    $("newCodeValue").textContent = keyCode;
+    $("newCodeText").textContent = t("newCodeText", { name, hours });
+    $("newCode").hidden = false;
+    $("newUserName").value = "";
+    await refreshUsers(lock, code);
+    setMessage(t("userCreated", { name }), "ok");
+  }, { admin: true });
+};
+
+$("copyCode").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($("newCodeValue").textContent);
+    setMessage(t("copied"), "ok");
+  } catch {
+    setMessage(t("copyFailed"), "error");
+  }
+};
+
+$("setAdmin").onclick = () => {
+  const a = $("newAdmin1").value;
+  const b = $("newAdmin2").value;
+  if (a !== b) return setMessage(t("passwordsDiffer"), "error");
+  if (!isValidSecret(a)) return setMessage(t("passwordRules"), "error");
+  withLock(t("settingPassword"), async (lock) => {
+    await lock.setAdminCode(creds, a);
+    $("newAdmin1").value = "";
+    $("newAdmin2").value = "";
+    for (const input of document.querySelectorAll(".admin-code")) input.value = a;
+    setMessage(t("passwordSet"), "ok");
+  });
+};
+
+function fillUserForm() {
+  $("newUserRole").replaceChildren(
+    ...[ROLE.user, ROLE.admin].map((r) => Object.assign(document.createElement("option"), { value: String(r), textContent: t(`roles.${r}`) })),
+  );
+  $("newUserHours").replaceChildren(
+    ...CODE_HOURS.map((h) => Object.assign(document.createElement("option"), { value: String(h), textContent: t("hours", { n: h }), selected: h === 24 })),
+  );
+}
+
+// ---------- settings (ENTR EURO, admin or owner key) ----------
+
+function renderSettingsAccess() {
+  let reason = null;
+  if (!creds) reason = t("usersNoKey");
+  else if (!isAdminKey()) reason = t("settingsNeedAdmin");
+  else if (adminFailures >= MAX_ADMIN_FAILURES) reason = t("usersTooManyFailures");
+  $("settingsNote").textContent = reason ?? "";
+  $("settingsNote").hidden = !reason;
+  $("settingsBody").hidden = Boolean(reason);
+  $("masterSection").hidden = !(creds && creds.role === ROLE.owner);
+  const saved = currentSerial ? findLock(currentSerial) : null;
+  const knownName = saved?.settingsName || saved?.advertisedName;
+  if (knownName && !$("setLockName").value) $("setLockName").value = knownName;
+}
+
+function fillSettingsForm(state) {
+  if (!state) return;
+  $("setVolume").value = state.muted ? "muted" : state.volume in VOLUME_LEVEL ? state.volume : "medium";
+  $("setAutoLock").value = state.autoLock ? "on" : "off";
+}
+
+function requireEuro(sn) {
+  if (sn.firmware !== "ENTR_EURO") throw new Error(t("settingsEuroOnly", { firmware: sn.firmware }));
+}
+
+function settingsFromForm() {
+  const lockName = $("setLockName").value.trim();
+  try {
+    encodeLockName(lockName);
+  } catch {
+    setMessage(t("lockNameNeeded"), "error");
+    $("setLockName").focus();
+    return null;
+  }
+  return { lockName, volume: $("setVolume").value, autoLock: $("setAutoLock").value === "on" };
+}
+
+$("loadSettings").onclick = () =>
+  withLock(t("reading"), async (lock) => {
+    const state = await lock.readState();
+    showStatus(state);
+    fillSettingsForm(state);
+    setMessage(t("settingsRead"), "ok");
+  });
+
+$("saveSettings").onclick = () => {
+  const code = adminCodeOrComplain("settingsAdminCode");
+  if (!code) return;
+  const wanted = settingsFromForm();
+  if (!wanted) return;
+  if (!confirm(t("saveSettingsConfirm", { name: wanted.lockName }))) return;
+  withLock(t("savingSettings"), async (lock, sn) => {
+    requireEuro(sn);
+    await lock.writeSettings(code, creds, wanted);
+    updateLock(sn.serial, { settingsName: wanted.lockName });
+    const state = await lock.readState();
+    showStatus(state);
+    fillSettingsForm(state);
+    setMessage(t("settingsSaved"), "ok");
+  }, { admin: true });
+};
+
+$("changeMaster").onclick = () => {
+  const code = adminCodeOrComplain("settingsAdminCode");
+  if (!code) return;
+  const a = $("newMaster1").value;
+  const b = $("newMaster2").value;
+  if (a !== b) return setMessage(t("passwordsDiffer"), "error");
+  if (!isValidSecret(a)) return setMessage(t("passwordRules"), "error");
+  const wanted = settingsFromForm();
+  if (!wanted) return;
+  if (!confirm(t("changeMasterConfirm"))) return;
+  withLock(t("changingMaster"), async (lock, sn) => {
+    requireEuro(sn);
+    // Keep sound and auto-lock as they are now; only the password (and the given name) change.
+    const state = await lock.readState();
+    const volume = state.muted ? "muted" : state.volume in VOLUME_LEVEL ? state.volume : "medium";
+    await lock.writeSettings(code, creds, { ...wanted, volume, autoLock: state.autoLock, newAdminCode: a });
+    updateLock(sn.serial, { settingsName: wanted.lockName });
+    $("newMaster1").value = "";
+    $("newMaster2").value = "";
+    for (const input of document.querySelectorAll(".admin-code")) input.value = a;
+    setMessage(t("masterChanged"), "ok");
+  }, { admin: true });
+};
+
+function fillSettingsSelects() {
+  $("setVolume").replaceChildren(
+    ...Object.keys(VOLUME_LEVEL).map((v) => Object.assign(document.createElement("option"), { value: v, textContent: t(`volume.${v}`) })),
+  );
+  $("setAutoLock").replaceChildren(
+    ...["on", "off"].map((v) => Object.assign(document.createElement("option"), { value: v, textContent: t(v) })),
+  );
+  const last = JSON.parse(localStorage.getItem(STATUS_KEY) || "null");
+  fillSettingsForm(DEMO ? demoState : last?.st);
+}
+
+// ---------- becoming the owner: set up a new lock, recover owner access ----------
+
+const isAsciiName = (name, max) => name.length > 0 && name.length <= max && !/[^\x20-\x7e]/.test(name);
+
+function setAdminFields(code) {
+  for (const input of document.querySelectorAll(".admin-code")) input.value = code;
+}
+
+function storeNewKey(fresh, sn, extra = {}) {
+  creds = { ...fresh, serial: sn.serial };
+  saveCreds();
+  updateLock(sn.serial, { keyFits: true, ...extra });
+  log(`New ${roleName(creds.role)} key for lock ${sn.serial} saved`);
+}
+
+$("setupLock").onclick = () => {
+  const lockName = $("setupLockName").value.trim();
+  try {
+    encodeLockName(lockName);
+  } catch {
+    return setMessage(t("lockNameNeeded"), "error");
+  }
+  const ownerName = $("setupOwnerName").value.trim() || "owner";
+  if (!isAsciiName(ownerName, 16)) return setMessage(t("badUserName"), "error");
+  const a = $("setupPass1").value;
+  const b = $("setupPass2").value;
+  if (a !== b) return setMessage(t("passwordsDiffer"), "error");
+  if (!isValidSecret(a)) return setMessage(t("passwordRules"), "error");
+  if (creds && !confirm(t("replaceKey"))) return;
+  withLock(
+    t("settingUp"),
+    async (lock, sn) => {
+      const fresh = await lock.setupLock({ masterPassword: a, ownerName, lockName, brand: Number($("setupBrand").value) });
+      storeNewKey(fresh, sn, { settingsName: lockName });
+      $("setupPass1").value = "";
+      $("setupPass2").value = "";
+      setAdminFields(a);
+      setMessage(t("setupDone"), "ok");
+      showTab("settings");
+    },
+    { needCreds: false },
+  );
+};
+
+$("recoverOwner").onclick = () => {
+  const code = $("recoverPass").value;
+  if (code.length !== 6) return setMessage(t("adminPasswordNeeded"), "error");
+  if (!confirm(t("recoverConfirm"))) return;
+  withLock(
+    t("recovering"),
+    async (lock, sn) => {
+      const fresh = await lock.recoverOwner(code);
+      storeNewKey(fresh, sn);
+      $("recoverPass").value = "";
+      setAdminFields(code);
+      setMessage(t("recovered"), "ok");
+      closeDrawer();
+    },
+    { needCreds: false, admin: true },
+  );
+};
+
+// ---------- accessories, calibration, factory reset ----------
+
+$("addAccessory").onclick = () => {
+  const code = adminCodeOrComplain();
+  if (!code) return;
+  const name = $("accessoryName").value.trim();
+  if (!isAsciiName(name, 16)) return setMessage(t("badUserName"), "error");
+  if (users.some((u) => u.name === name)) return setMessage(t("userExists", { name }), "error");
+  const role = Number($("accessoryRole").value);
+  withLock(t("creatingUser"), async (lock) => {
+    await lock.createUser(code, creds, { name, role });
+    $("accessoryName").value = "";
+    await refreshUsers(lock, code);
+    setMessage(t("accessoryAdded", { name }), "ok");
+  }, { admin: true });
+};
+
+$("calibrate").onclick = () => {
+  const code = adminCodeOrComplain("settingsAdminCode");
+  if (!code) return;
+  if (!confirm(t("calibrateConfirm"))) return;
+  withLock(t("calibrating"), async (lock) => {
+    await lock.calibrate(code, creds, { door: DOOR[$("calDoor").value], lockType: LOCK_TYPE[$("calType").value] });
+    setMessage(t("calibrated"), "ok");
+  }, { admin: true });
+};
+
+$("calibrateMagnet").onclick = () => {
+  const code = adminCodeOrComplain("settingsAdminCode");
+  if (!code) return;
+  if (!confirm(t("magnetConfirm"))) return;
+  withLock(t("calibrating"), async (lock) => {
+    await lock.calibrateMagnet(code, creds);
+    setMessage(t("magnetCalibrated"), "ok");
+  }, { admin: true });
+};
+
+$("factoryReset").onclick = () => {
+  const code = adminCodeOrComplain("settingsAdminCode");
+  if (!code) return;
+  if ($("resetConfirm").value.trim() !== "RESET") return setMessage(t("resetTypeFirst"), "error");
+  if (!confirm(t("resetConfirmDialog"))) return;
+  withLock(t("resetting"), async (lock, sn) => {
+    await lock.factoryReset(code, creds);
+    locks = locks.filter((l) => l.serial !== sn.serial);
+    saveLocks();
+    creds = null;
+    saveCreds();
+    device = null;
+    $("resetConfirm").value = "";
+    setMessage(t("resetDone"), "ok");
+  }, { admin: true });
+};
+
+function fillOwnerForms() {
+  const option = (value, text, selected = false) => Object.assign(document.createElement("option"), { value: String(value), textContent: text, selected });
+  $("setupBrand").replaceChildren(...Object.entries(BRAND).map(([name, id]) => option(id, name, id === BRAND["Mul-T-Lock"])));
+  $("calDoor").replaceChildren(...Object.keys(DOOR).map((k) => option(k, t(`door_${k}`))));
+  $("calType").replaceChildren(...Object.keys(LOCK_TYPE).map((k) => option(k, t(`lockType_${k}`))));
+  $("accessoryRole").replaceChildren(...[ROLE.remote, ROLE.wallReader, ROLE.integration].map((r) => option(r, t(`roles.${r}`))));
+  $("setupOwnerName").placeholder = "owner";
+}
+
+// ---------- menu drawer ----------
+
+let lastFocus = null;
+
+function openDrawer(tab = "keys") {
+  showTab(tab);
+  lastFocus = document.activeElement;
+  $("drawer").inert = false;
+  $("drawer").setAttribute("aria-hidden", "false");
+  $("drawer").classList.add("open");
+  $("backdrop").hidden = false;
+  $("menuBtn").setAttribute("aria-expanded", "true");
+  document.body.classList.add("drawer-open");
+  $(TABS[tab]?.[0] ?? "tabKeys").focus();
+}
+
+function closeDrawer() {
+  if (!$("drawer").classList.contains("open")) return;
+  $("drawer").classList.remove("open");
+  $("drawer").setAttribute("aria-hidden", "true");
+  $("drawer").inert = true;
+  $("backdrop").hidden = true;
+  $("menuBtn").setAttribute("aria-expanded", "false");
+  document.body.classList.remove("drawer-open");
+  lastFocus?.focus?.();
+}
+
+const TABS = {
+  keys: ["tabKeys", "panelKeys"],
+  locks: ["tabLocks", "panelLocks"],
+  users: ["tabUsers", "panelUsers"],
+  settings: ["tabSettings", "panelSettings"],
+};
+
+function showTab(tab) {
+  for (const [name, [tabId, panelId]] of Object.entries(TABS)) {
+    $(tabId).setAttribute("aria-selected", String(name === tab));
+    $(panelId).hidden = name !== tab;
+  }
+  if (tab === "users") renderUsersAccess();
+  if (tab === "settings") renderSettingsAccess();
+}
+
+$("menuBtn").onclick = () => openDrawer(creds || DEMO ? "locks" : "keys");
+$("openKeys").onclick = () => openDrawer("keys");
+$("drawerClose").onclick = closeDrawer;
+$("backdrop").onclick = closeDrawer;
+$("tabKeys").onclick = () => showTab("keys");
+$("tabLocks").onclick = () => showTab("locks");
+$("tabUsers").onclick = () => showTab("users");
+$("tabSettings").onclick = () => showTab("settings");
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeDrawer();
+});
+
+// ---------- demo mode (?demo): a simulated lock, nothing touches Bluetooth ----------
+
+function demoLocks() {
+  const now = Date.now();
+  return [
+    { serial: "DEMO000001", deviceId: "demo-device-1", btName: "entr", firmware: "ENTR_EURO", version: "1.29r5", nickname: "Front door", firstSeen: now, lastSeen: now, lastState: null, keyFits: true },
+    { serial: "DEMO000002", deviceId: "demo-device-2", btName: "E", firmware: "ENTR_EURO", version: "1.29r5", nickname: "Neighbour", firstSeen: now, lastSeen: now - 86400000, lastState: null, keyFits: false },
+  ];
+}
+
+function demoNearby() {
+  const now = Date.now();
+  return [
+    { deviceId: "demo-device-1", btName: "E", lockName: "Front door", state: "initialized", rssi: -48, seenAt: now },
+    { deviceId: "demo-device-2", btName: "E", lockName: "Neighbour", state: "initialized", rssi: -71, seenAt: now },
+    { deviceId: "demo-device-3", btName: "E", lockName: "Garage", state: "keys pending", rssi: -88, seenAt: now },
+  ];
+}
+
+function demoCreds() {
+  const hex = (s) => Array.from(s.padEnd(16, " "), (c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+  return { app_id: "00".repeat(16), user_id: hex("demo"), ble_ekey: "00".repeat(32), aes_key: "00".repeat(16), kdf_id: 1, role: 1, serial: "DEMO000001" };
+}
+
+const demoState = { locked: true, doorClosed: true, muted: false, volume: "medium", autoLock: true, charging: false, batteryPercentage: 82, batteryState: "high" };
+let demoRelock = null;
+let demoUsers = [
+  { name: "owner", role: ROLE.owner, state: KEY_STATE.enabled },
+  { name: "demo", role: ROLE.admin, state: KEY_STATE.enabled },
+  { name: "Mom", role: ROLE.user, state: KEY_STATE.enabled },
+  { name: "Cleaner", role: ROLE.user, state: KEY_STATE.disabled },
+  { name: "Guest", role: ROLE.user, state: KEY_STATE.pending },
+];
+
+class DemoLock {
+  constructor(logger) { this.log = logger; this.state = null; }
+  wait(ms) { return new Promise((r) => setTimeout(r, ms)); }
+  async connect() { this.log("[demo] Connecting…"); await this.wait(400); }
+  disconnect() {}
+  async readVersion() { return "1.29r5"; }
+  async readSerial() { return { serial: "DEMO000001", firmware: "ENTR_EURO" }; }
+  async resume() { await this.wait(300); this.state = { ...demoState }; return this.state; }
+  async readState() { await this.wait(300); this.state = { ...demoState }; return this.state; }
+  async readStateWhenIdle() { await this.wait(1200); return this.readState(); }
+  async redeem() { throw new Error("Activation codes are not available in demo mode."); }
+  async unlock() {
+    await this.wait(500);
+    demoState.locked = false;
+    clearTimeout(demoRelock);
+    if (demoState.autoLock) demoRelock = setTimeout(() => { demoState.locked = true; }, 8000);
+  }
+  async lock() { await this.wait(500); clearTimeout(demoRelock); demoState.locked = true; }
+  async listUsers() { await this.wait(300); return demoUsers.map((u) => ({ ...u })); }
+  async createUser(_code, _key, { name, role }) { await this.wait(300); demoUsers.push({ name, role, state: KEY_STATE.pending }); }
+  async disableUser(_code, _key, user) { await this.wait(300); demoUsers.find((u) => u.name === user.name).state = KEY_STATE.disabled; }
+  async enableUser(_code, _key, user) { await this.wait(300); demoUsers.find((u) => u.name === user.name).state = KEY_STATE.enabled; }
+  async deleteUser(_code, _key, user) { await this.wait(300); demoUsers = demoUsers.filter((u) => u.name !== user.name); }
+  async setAdminCode() { await this.wait(300); }
+  async calibrate() { await this.wait(2000); }
+  async calibrateMagnet() { await this.wait(1500); }
+  async factoryReset() { throw new Error("Factory reset is disabled in demo mode."); }
+  async setupLock() { throw new Error("Lock setup isn't available in demo mode."); }
+  async recoverOwner() { throw new Error("Owner recovery isn't available in demo mode."); }
+  async writeSettings(_code, _key, { volume, autoLock }) {
+    await this.wait(400);
+    demoState.volume = volume === "muted" ? "muted" : volume;
+    demoState.muted = volume === "muted";
+    demoState.autoLock = autoLock;
+  }
+}
+
+// ---------- start ----------
+
+applyDocument();
+document.body.classList.toggle("demo", DEMO);
+if (DEMO) {
+  $("demoBanner").hidden = false;
+  renderStatus(demoState, Date.now());
+  locks[0].lastState = { ...demoState };
+  currentSerial = "DEMO000001";
+  renderDetails({ name: "entr", nickname: "Front door", serial: "DEMO000001", firmware: "ENTR_EURO", version: "1.29r5", deviceId: "demo-device-1", match: "yours", state: demoState, checkedAt: Date.now() });
+} else if (!window.isSecureContext) {
+  // Browsers hide Web Bluetooth on plain-HTTP pages other than localhost: say that rather than "unsupported".
+  $("unsupported").hidden = false;
+  $("unsupported").textContent = t("insecure");
+  disableBluetoothControls();
+} else if (!("bluetooth" in navigator)) {
+  $("unsupported").hidden = false;
+  disableBluetoothControls();
+}
+if (!DEMO && window.isSecureContext && navigator.bluetooth?.getAvailability) {
+  // No Bluetooth adapter at all (or it's off), e.g. Windows in a virtual machine without Bluetooth passthrough.
+  navigator.bluetooth.getAvailability().then((available) => {
+    if (available) return;
+    $("unsupported").hidden = false;
+    $("unsupported").textContent = t("noAdapter");
+    log("No Bluetooth adapter available to the browser");
+  });
+}
+renderKey();
+renderLocks();
+initAdvanced();
+fillUserForm();
+fillSettingsSelects();
+fillOwnerForms();
+renderUsersAccess();
+const last = DEMO ? null : JSON.parse(localStorage.getItem(STATUS_KEY) || "null");
+if (last) renderStatus(last.st, last.when);

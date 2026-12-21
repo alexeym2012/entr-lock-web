@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ENTR Lock</title>
+  <meta name="description" content="Unlock, lock and check your Mul-T-Lock / Yale / TESA ENTR smart lock from the browser over Web Bluetooth. No official app, no cloud, no hub. Open source.">
+  <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#16150f" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="ENTR Lock: your ENTR smart lock in the browser">
+  <meta property="og:description" content="Unlock, lock and check Mul-T-Lock / Yale / TESA ENTR smart locks over Web Bluetooth. No app, no cloud, no hub.">
+  <meta property="og:url" content="https://alexeym2012.github.io/entr-lock-web/">
+  <meta property="og:image" content="https://alexeym2012.github.io/entr-lock-web/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <style>
+    :root {
+      --bg: #f4f1e8; --card: #fffdf7; --ink: #1d1c16; --muted: #6f6b5e; --line: #e2ddcd;
+      --accent: #e6d43a; --accent-ink: #1d1c16; --ok: #2e7d4f; --warn: #b5471f; --radius: 18px;
+      color-scheme: light dark;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #16150f; --card: #212019; --ink: #f1eee2; --muted: #a29d8c; --line: #34322a; --ok: #5cc48a; --warn: #f08a5d; }
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0; background: var(--bg); color: var(--ink);
+      font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding: max(20px, env(safe-area-inset-top)) 16px 40px;
+    }
+    main { max-width: 460px; margin: 0 auto; display: grid; gap: 16px; }
+    header { display: flex; align-items: center; gap: 12px; }
+    header img { width: 44px; height: 44px; }
+    h1 { font-size: 22px; margin: 0; }
+    header small { color: var(--muted); display: block; font-size: 13px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+    .banner { border: 0; display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+    #unsupported { background: var(--warn); color: #fff; }
+    #demoBanner { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+    #demoBanner a { color: inherit; }
+    .status { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .status div span { display: block; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+    .status div b { font-size: 18px; }
+    .status b[data-state="ok"] { color: var(--ok); }
+    .status b[data-state="warn"] { color: var(--warn); }
+    #stWhen { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+    #controls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    #controls.disabled { opacity: .45; pointer-events: none; }
+    button {
+      font: inherit; border-radius: 14px; border: 1px solid var(--line); background: var(--card); color: var(--ink);
+      padding: 12px 14px; cursor: pointer;
+    }
+    button:disabled { opacity: .5; cursor: progress; }
+    .big { font-size: 20px; font-weight: 700; padding: 26px 10px; border-radius: var(--radius); }
+    #open { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+    #close { background: var(--ink); color: var(--bg); border-color: transparent; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .row > * { flex: 1; }
+    #message { min-height: 1.45em; margin: 0; font-weight: 600; }
+    #message[data-kind="ok"] { color: var(--ok); }
+    #message[data-kind="error"] { color: var(--warn); }
+    body.busy #message::after { content: " ⏳"; }
+    details summary { cursor: pointer; font-weight: 600; }
+    details[open] summary { margin-bottom: 12px; }
+    label { display: grid; gap: 6px; font-size: 14px; color: var(--muted); margin-bottom: 12px; }
+    input, textarea {
+      font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
+    }
+    textarea { min-height: 90px; font: 12px/1.4 ui-monospace, Menlo, monospace; resize: vertical; }
+    #keyInfo { margin: 0 0 12px; font-size: 14px; }
+    code { font: 13px ui-monospace, Menlo, monospace; }
+    #log { white-space: pre-wrap; font: 12px/1.5 ui-monospace, Menlo, monospace; color: var(--muted); margin: 0; max-height: 260px; overflow: auto; }
+    .hint { font-size: 13px; color: var(--muted); margin: 12px 0; }
+    #lockDetails h2 { font-size: 16px; margin: 0 0 8px; }
+    #dMatch { margin: 0 0 12px; font-weight: 600; }
+    #dMatch[data-kind="ok"] { color: var(--ok); }
+    #dMatch[data-kind="error"] { color: var(--warn); }
+    #dList { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; font-size: 14px; }
+    #dList dt { color: var(--muted); }
+    #dList dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+    #lockList { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+    .lock-item { border: 1px solid var(--line); border-radius: 14px; padding: 12px; display: grid; gap: 8px; }
+    .lock-item.current { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
+    .lock-head { display: flex; align-items: center; gap: 8px; }
+    .badge { font-size: 12px; font-weight: 600; background: var(--accent); color: var(--accent-ink); border-radius: 999px; padding: 2px 8px; }
+    .lock-meta { font-size: 13px; color: var(--muted); display: grid; gap: 2px; overflow-wrap: anywhere; }
+    .lock-item input { min-width: 0; }
+    .lock-item .row > input { flex: 2; }
+    button.small { flex: 0 0 auto; }
+    header .grow { flex: 1; min-width: 0; }
+    .icon-btn { position: relative; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border-radius: 12px; flex: 0 0 auto; }
+    .icon-btn .dot { position: absolute; top: 8px; right: 8px; width: 9px; height: 9px; border-radius: 50%; background: var(--warn); }
+    #noKeyBanner { background: var(--card); border: 1px solid var(--line); }
+    #noKeyBanner button { flex: 0 0 auto; }
+    #backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 10; }
+    #drawer {
+      position: fixed; top: 0; right: 0; bottom: 0; z-index: 11; width: min(420px, 92vw);
+      background: var(--bg); border-left: 1px solid var(--line);
+      transform: translateX(100%); visibility: hidden; transition: transform .25s ease, visibility 0s linear .25s; overflow-y: auto;
+      padding: max(16px, env(safe-area-inset-top)) 16px 32px; display: grid; align-content: start; gap: 16px;
+    }
+    #drawer.open { transform: none; visibility: visible; box-shadow: -12px 0 32px rgba(0,0,0,.18); transition: transform .25s ease; }
+    @media (prefers-reduced-motion: reduce) { #drawer { transition: none; } }
+    .drawer-head { display: flex; align-items: center; justify-content: space-between; }
+    .drawer-head h2 { margin: 0; font-size: 20px; }
+    .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 4px; }
+    .tabs button { border: 0; background: transparent; border-radius: 10px; font-weight: 600; padding: 10px 4px; font-size: 14px; }
+    .tabs button[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
+    label.spaced { margin-top: 20px; }
+    body.drawer-open { overflow: hidden; }
+    body:not(.demo) .demo-only { display: none; }
+    #panelUsers h3, #panelSettings h3 { font-size: 15px; margin: 24px 0 10px; }
+    #userList { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+    .user-item { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: grid; gap: 8px; }
+    .user-top { display: flex; align-items: center; gap: 8px; }
+    .user-actions { display: flex; gap: 8px; }
+    .user-actions button { flex: 1; }
+    .user-item .who { flex: 1; min-width: 0; display: grid; }
+    .user-item .who small { color: var(--muted); font-size: 12px; }
+    .user-item button { padding: 8px 10px; font-size: 14px; }
+    .state { font-size: 12px; font-weight: 600; border-radius: 999px; padding: 2px 8px; border: 1px solid var(--line); }
+    .state.enabled { color: var(--ok); }
+    .state.disabled, .state.pending { color: var(--warn); }
+    select { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+    .code-box { display: flex; align-items: center; gap: 12px; background: var(--card); border: 2px dashed var(--accent); border-radius: 14px; padding: 12px 14px; }
+    .code-box code { flex: 1; font-size: 28px; letter-spacing: .15em; font-weight: 700; }
+    #nearby h2 { font-size: 16px; margin: 0; }
+    .nearby-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+    .nearby-head button { flex: 0 0 auto; }
+    #nearbyList { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+    .near-item { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+    .near-item .who { flex: 1; min-width: 0; display: grid; }
+    .near-item .who small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+    .near-item .badges { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+    .near-item button { flex: 0 0 auto; padding: 8px 12px; }
+    .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 18px; flex: 0 0 auto; }
+    .bars i { width: 4px; background: var(--line); border-radius: 1px; }
+    .bars i:nth-child(1) { height: 25%; } .bars i:nth-child(2) { height: 50%; } .bars i:nth-child(3) { height: 75%; } .bars i:nth-child(4) { height: 100%; }
+    .bars i.on { background: var(--ok); }
+    #modeNote { text-align: center; }
+    #modeNote code { overflow-wrap: anywhere; }
+    details.sub { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 14px; }
+    details.sub summary { margin-bottom: 0; }
+    details.sub[open] summary { margin-bottom: 12px; }
+    .hint.warn { color: var(--warn); }
+    button.danger { color: #fff; background: var(--warn); border-color: transparent; }
+    footer { text-align: center; font-size: 12px; color: var(--muted); }
+    footer a { color: inherit; }
+    body.demo .real-only { display: none; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="icon.svg" alt="">
+    <div class="grow"><h1 data-i18n="title">ENTR Lock</h1><small data-i18n="tagline"></small></div>
+    <button id="menuBtn" class="icon-btn" aria-controls="drawer" aria-expanded="false" data-i18n-label="menu">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <span class="dot" id="menuDot" hidden></span>
+    </button>
+  </header>
+
+  <section class="card banner" id="noKeyBanner" hidden>
+    <span data-i18n="noKeyBanner"></span>
+    <button id="openKeys" data-i18n="openKeys"></button>
+  </section>
+
+  <div id="unsupported" class="card banner" hidden data-i18n="unsupported"></div>
+  <div id="demoBanner" class="card banner" hidden>
+    <span data-i18n="demoBanner"></span><a href="./" data-i18n="demoExit"></a>
+  </div>
+
+  <section class="card status" aria-live="polite">
+    <div><span data-i18n="lock"></span><b id="stLock">—</b></div>
+    <div><span data-i18n="door"></span><b id="stDoor">—</b></div>
+    <div><span data-i18n="battery"></span><b id="stBattery">—</b></div>
+    <div><span data-i18n="autoLock"></span><b id="stAuto">—</b></div>
+    <div id="stWhen" data-i18n="notReadYet"></div>
+  </section>
+
+  <section id="controls">
+    <button id="open" class="big" data-lock data-i18n="open"></button>
+    <button id="close" class="big" data-lock data-i18n="close"></button>
+  </section>
+
+  <div class="row">
+    <button id="refresh" data-lock data-i18n="refresh"></button>
+    <button id="pick" class="real-only" data-lock data-i18n="pick"></button>
+  </div>
+
+  <p id="message" role="status"></p>
+
+  <section class="card" id="nearby" hidden>
+    <div class="nearby-head">
+      <h2 data-i18n="nearbyTitle"></h2>
+      <button id="scanBtn" data-i18n="scan"></button>
+    </div>
+    <p class="hint" id="nearbyEmpty" data-i18n="nearbyHint"></p>
+    <p class="hint" id="scanBroken" hidden><span data-i18n="scanUnsupported"></span> <button id="scanRetry" class="small" data-i18n="tryAgain"></button></p>
+    <ul id="nearbyList"></ul>
+  </section>
+
+  <section class="card" id="lockDetails" hidden aria-live="polite">
+    <h2 data-i18n="detailsTitle"></h2>
+    <p id="dMatch"></p>
+    <dl id="dList"></dl>
+    <p class="hint real-only" data-i18n="signalHint"></p>
+  </section>
+
+  <details class="card">
+    <summary data-i18n="log"></summary>
+    <pre id="log"></pre>
+  </details>
+
+  <div id="modeNote" class="hint" hidden>
+    <span id="modeText"></span>
+    <span id="flagRow"> <code id="flagUrl"></code> <button id="copyFlag" class="small" data-i18n="copy"></button></span>
+  </div>
+
+  <footer>
+    <a class="real-only" href="?demo" data-i18n="demoTry"></a><span class="real-only"> · </span>
+    <a href="https://github.com/alexeym2012/entr-lock-web" data-i18n="footer"></a>
+  </footer>
+</main>
+
+<div id="backdrop" hidden></div>
+<aside id="drawer" aria-hidden="true" aria-labelledby="drawerTitle" inert>
+  <div class="drawer-head">
+    <h2 id="drawerTitle" data-i18n="menu"></h2>
+    <button id="drawerClose" class="icon-btn" data-i18n-label="closeMenu">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tabKeys" aria-controls="panelKeys" aria-selected="true" data-i18n="tabKeys"></button>
+    <button role="tab" id="tabLocks" aria-controls="panelLocks" aria-selected="false" data-i18n="tabLocks"></button>
+    <button role="tab" id="tabUsers" aria-controls="panelUsers" aria-selected="false" data-i18n="tabUsers"></button>
+    <button role="tab" id="tabSettings" aria-controls="panelSettings" aria-selected="false" data-i18n="tabSettings"></button>
+  </div>
+
+  <section id="panelKeys" role="tabpanel" aria-labelledby="tabKeys">
+    <p class="demo-only hint" data-i18n="demoKeys"></p>
+    <div class="real-only">
+      <p id="keyInfo"></p>
+      <label><span data-i18n="codeLabel"></span>
+        <input id="keyCode" maxlength="6" autocomplete="off" spellcheck="false" data-i18n-placeholder="codePlaceholder">
+      </label>
+      <div class="row"><button id="activate" data-lock data-i18n="activate"></button></div>
+      <p class="hint" data-i18n="keyHint"></p>
+      <div class="row"><button id="forget" hidden data-i18n="forget"></button></div>
+
+      <details class="sub">
+        <summary data-i18n="setupTitle"></summary>
+        <p class="hint" data-i18n="setupHint"></p>
+        <label><span data-i18n="setLockName"></span><input id="setupLockName" maxlength="12" autocomplete="off" spellcheck="false"></label>
+        <label><span data-i18n="setupOwnerName"></span><input id="setupOwnerName" maxlength="16" autocomplete="off" spellcheck="false"></label>
+        <label><span data-i18n="setupBrand"></span><select id="setupBrand"></select></label>
+        <label><span data-i18n="newMasterPassword"></span><input id="setupPass1" type="password" maxlength="6" autocomplete="new-password" spellcheck="false"></label>
+        <label><span data-i18n="repeatPassword"></span><input id="setupPass2" type="password" maxlength="6" autocomplete="new-password" spellcheck="false"></label>
+        <p class="hint" data-i18n="passwordRules"></p>
+        <div class="row"><button id="setupLock" data-lock data-i18n="setupButton"></button></div>
+      </details>
+
+      <details class="sub">
+        <summary data-i18n="recoverTitle"></summary>
+        <p class="hint warn" data-i18n="recoverHint"></p>
+        <label><span data-i18n="masterPassword"></span><input id="recoverPass" type="password" maxlength="6" autocomplete="off" spellcheck="false"></label>
+        <div class="row"><button id="recoverOwner" data-lock data-i18n="recoverButton"></button></div>
+      </details>
+    </div>
+  </section>
+
+  <section id="panelLocks" role="tabpanel" aria-labelledby="tabLocks" hidden>
+    <p class="hint" id="locksEmpty" data-i18n="locksEmpty"></p>
+    <ul id="lockList"></ul>
+    <p class="hint" id="locksHintText" data-i18n="locksHint"></p>
+  </section>
+  <section id="panelUsers" role="tabpanel" aria-labelledby="tabUsers" hidden>
+    <p class="hint" id="usersNeedAdmin" hidden></p>
+    <div id="usersBody">
+      <label><span data-i18n="adminPassword"></span>
+        <input id="adminCode" class="admin-code" type="password" maxlength="6" autocomplete="off" spellcheck="false">
+      </label>
+      <p class="hint" data-i18n="adminPasswordHint"></p>
+      <div class="row"><button id="loadUsers" data-lock data-i18n="loadUsers"></button></div>
+      <ul id="userList"></ul>
+
+      <h3 data-i18n="addUser"></h3>
+      <label><span data-i18n="newUserName"></span>
+        <input id="newUserName" maxlength="16" autocomplete="off" spellcheck="false">
+      </label>
+      <div class="row">
+        <label><span data-i18n="newUserRole"></span><select id="newUserRole"></select></label>
+        <label><span data-i18n="codeValid"></span><select id="newUserHours"></select></label>
+      </div>
+      <div class="row"><button id="createUser" data-lock data-i18n="createUser"></button></div>
+      <div id="newCode" hidden>
+        <p class="hint" id="newCodeText"></p>
+        <div class="code-box"><code id="newCodeValue"></code><button id="copyCode" data-i18n="copy"></button></div>
+      </div>
+
+      <h3 data-i18n="accessoryTitle"></h3>
+      <p class="hint" data-i18n="accessoryHint"></p>
+      <div class="row">
+        <label><span data-i18n="accessoryType"></span><select id="accessoryRole"></select></label>
+        <label><span data-i18n="accessoryName"></span><input id="accessoryName" maxlength="16" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <div class="row"><button id="addAccessory" data-lock data-i18n="addAccessory"></button></div>
+
+      <div id="adminCodeSection" hidden>
+        <h3 data-i18n="myPassword"></h3>
+        <label><span data-i18n="newPassword"></span>
+          <input id="newAdmin1" type="password" maxlength="6" autocomplete="new-password" spellcheck="false">
+        </label>
+        <label><span data-i18n="repeatPassword"></span>
+          <input id="newAdmin2" type="password" maxlength="6" autocomplete="new-password" spellcheck="false">
+        </label>
+        <p class="hint" data-i18n="passwordRules"></p>
+        <div class="row"><button id="setAdmin" data-lock data-i18n="setPassword"></button></div>
+      </div>
+    </div>
+  </section>
+  <section id="panelSettings" role="tabpanel" aria-labelledby="tabSettings" hidden>
+    <p class="hint" id="settingsNote" hidden></p>
+    <div id="settingsBody">
+      <label><span data-i18n="adminPassword"></span>
+        <input id="settingsAdminCode" class="admin-code" type="password" maxlength="6" autocomplete="off" spellcheck="false">
+      </label>
+      <div class="row"><button id="loadSettings" data-lock data-i18n="readSettings"></button></div>
+
+      <label class="spaced"><span data-i18n="setLockName"></span>
+        <input id="setLockName" maxlength="12" autocomplete="off" spellcheck="false">
+      </label>
+      <p class="hint" data-i18n="lockNameHint"></p>
+      <div class="row">
+        <label><span data-i18n="dSound"></span><select id="setVolume"></select></label>
+        <label><span data-i18n="autoLock"></span><select id="setAutoLock"></select></label>
+      </div>
+      <p class="hint" data-i18n="volumeHint"></p>
+      <div class="row"><button id="saveSettings" data-lock data-i18n="saveSettings"></button></div>
+
+      <h3 data-i18n="calibrationTitle"></h3>
+      <p class="hint" data-i18n="calibrationHint"></p>
+      <div class="row">
+        <label><span data-i18n="doorSide"></span><select id="calDoor"></select></label>
+        <label><span data-i18n="lockKind"></span><select id="calType"></select></label>
+      </div>
+      <div class="row"><button id="calibrate" data-lock data-i18n="calibrateLock"></button></div>
+      <div class="row" style="margin-top:8px"><button id="calibrateMagnet" data-lock data-i18n="calibrateMagnet"></button></div>
+
+      <div id="masterSection" hidden>
+        <h3 data-i18n="masterTitle"></h3>
+        <p class="hint" data-i18n="masterHint"></p>
+        <label><span data-i18n="newPassword"></span>
+          <input id="newMaster1" type="password" maxlength="6" autocomplete="new-password" spellcheck="false">
+        </label>
+        <label><span data-i18n="repeatPassword"></span>
+          <input id="newMaster2" type="password" maxlength="6" autocomplete="new-password" spellcheck="false">
+        </label>
+        <p class="hint" data-i18n="passwordRules"></p>
+        <div class="row"><button id="changeMaster" data-lock data-i18n="changeMaster"></button></div>
+
+        <h3 data-i18n="resetTitle"></h3>
+        <p class="hint warn" data-i18n="resetHint"></p>
+        <label><span data-i18n="resetTypeToConfirm"></span><input id="resetConfirm" autocomplete="off" spellcheck="false"></label>
+        <div class="row"><button id="factoryReset" class="danger" data-lock data-i18n="resetButton"></button></div>
+      </div>
+    </div>
+  </section>
+</aside>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

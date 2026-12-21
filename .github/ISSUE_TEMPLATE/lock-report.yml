@@ -1,0 +1,34 @@
+name: Lock compatibility report
+description: Tell us whether ENTR Lock works with your lock, phone and browser
+title: "[Lock report] "
+labels: ["compatibility"]
+body:
+  - type: dropdown
+    id: works
+    attributes:
+      label: Does it work?
+      options: ["Yes, everything works", "Partly", "No"]
+    validations: { required: true }
+  - type: input
+    id: lock
+    attributes:
+      label: Lock brand and model
+      placeholder: e.g. Mul-T-Lock ENTR EURO, Yale ENTR, TESA ENTR
+    validations: { required: true }
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware / communication version
+      description: Shown in the app's Log after connecting ("Communication version", "Serial number (ENTR_EURO)"). Don't include the serial number itself.
+      placeholder: e.g. 1.29r5, ENTR_EURO
+  - type: input
+    id: browser
+    attributes:
+      label: Device and browser
+      placeholder: e.g. Pixel 8 / Chrome 131, iPhone 15 / Bluefy, MacBook / Chrome
+    validations: { required: true }
+  - type: textarea
+    id: details
+    attributes:
+      label: What happened?
+      description: Paste the relevant part of the Log (it never contains your key).

@@ -1,0 +1,13 @@
+# Local and secret files: never publish
+.door.env
+*-key.txt
+credentials.json
+*.credentials.json
+.DS_Store
+
+# Local tools built on a third-party CLI: kept out of the public repository
+door
+test/run.sh
+test/vectors.py
+test/vectors.mjs
+test/check_js_wire.py
