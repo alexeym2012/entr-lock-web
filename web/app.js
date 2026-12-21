@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=1.4.3";
-import { applyDocument, t } from "./i18n.js?v=1.4.3";
+} from "./entr.js?v=1.4.4";
+import { applyDocument, t } from "./i18n.js?v=1.4.4";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "1.4.3";
+const APP_VERSION = "1.4.4";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -661,7 +661,9 @@ function renderNearby() {
         wantedDeviceId = n.deviceId;
         withLock(t("connecting"), async () => {}, { needCreds: Boolean(creds) });
       };
-      li.append(bars(n.rssi), left, badges, connect);
+      // Badges sit under the name so a phone-width row keeps room for the name and the Connect button.
+      if (badges.childElementCount) left.append(badges);
+      li.append(bars(n.rssi), left, connect);
       return li;
     }),
   );
