@@ -32,6 +32,7 @@ const Op = Object.freeze({
 });
 
 const INLINE_MAX = 14;
+const DIAGNOSED_OPS = new Set([15, 26, 28, 29, 32, 36, 47, 51, 52, 53]);
 const CHUNK_MAX = 18;
 const REPLY_TIMEOUT_MS = 8000;
 const CONFIRM_DELAY_MS = 400;
@@ -418,6 +419,7 @@ class Link {
  */
 export class EntrSession {
   constructor(device, log = () => {}) {
+    this.log = log;
     this.link = new Link(device, log);
     this.cipher = null;
     this.state = null;
@@ -561,7 +563,10 @@ export class EntrSession {
   /** Set the personal admin password of this admin key. */
   async setAdminCode(key, code) {
     if (!isValidSecret(code)) throw new Error("admin password: 6 characters with a lowercase, an uppercase letter and a digit 1–9");
-    await this.sealed(Op.setAdminCode, bytes(fromHex(key.user_id, 16, "user_id"), fromHex(key.app_id, 16, "app_id"), asciiField(code, 6, "admin password")));
+    const [replyOp, body] = await this.sealed(Op.setAdminCode, bytes(fromHex(key.user_id, 16, "user_id"), fromHex(key.app_id, 16, "app_id"), asciiField(code, 6, "admin password")));
+    // Only an explicit echo counts as success; anything else means the password was not stored.
+    const confirmed = (replyOp === Op.sealed && body[0] === Op.ok && body[1] === Op.setAdminCode) || (replyOp === Op.ok && body[1] === Op.setAdminCode);
+    if (!confirmed) throw new ProtocolError(`the lock did not confirm the new admin password (reply ${replyOp}: ${toHex(body)})`);
   }
 
   // --- becoming the owner ---
@@ -695,7 +700,12 @@ export class EntrSession {
   async sealed(op, fields, timeoutMs) {
     if (!this.cipher) throw new ProtocolError("no encrypted session");
     const [replyOp, body] = await this.link.request(Op.sealed, await this.cipher.seal(bytes(op, fields)), timeoutMs);
-    return [replyOp, replyOp === Op.sealed ? await this.cipher.open(body) : body];
+    const plain = replyOp === Op.sealed ? await this.cipher.open(body) : body;
+    // Replies to user and settings commands carry no secrets; logging them helps diagnose refusals.
+    if (DIAGNOSED_OPS.has(op)) this.log(`Reply to command ${op}: outer ${replyOp}, ${toHex(plain)}`);
+    // The lock can also report an error inside the encrypted channel.
+    if (replyOp === Op.sealed && plain[0] === Op.error) throw LockRefused.from(plain);
+    return [replyOp, plain];
   }
 
   async sealedReply(op, fields, replyOp, label) {

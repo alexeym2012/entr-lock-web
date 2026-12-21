@@ -160,5 +160,19 @@ for (const [name, call, extra] of [
   eq("settings fields", toHex(fields), toHex(cat(fromHex(savedKey.app_id), ascii("Ab3xyz"), ascii("Ab3xyz"), 0x02 | 5, 0xff, 0xff, 0xff, 0xff, t.encodeLockName("Front door"), 0)));
 }
 
+// --- errors reported inside the encrypted channel ---
+{
+  const { s } = await keyed(() => [SEALED, cat(102, 1, 7, 0)]);
+  let code = null;
+  await s.listUsers("Ab3xyz", savedKey).catch((e) => (code = e.code));
+  eq("encrypted error frame", code, 7);
+  const { s: s2 } = await keyed((cmd) => [SEALED, cat(OK, cmd)]);
+  await s2.setAdminCode(savedKey, "Ab3xyz");
+  const { s: s3 } = await keyed(() => [SEALED, cat(99)]);
+  let refused = false;
+  await s3.setAdminCode(savedKey, "Ab3xyz").catch(() => (refused = true));
+  eq("admin password needs confirmation", refused, true);
+}
+
 console.log(failures ? `${failures} FAILED` : "SESSION OK");
 process.exitCode = failures ? 1 : 0;
