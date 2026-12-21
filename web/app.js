@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=1.2.0";
-import { applyDocument, t } from "./i18n.js?v=1.2.0";
+} from "./entr.js?v=1.3.0";
+import { applyDocument, t } from "./i18n.js?v=1.3.0";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "1.2.0";
+const APP_VERSION = "1.3.0";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -466,9 +466,16 @@ $("activate").onclick = () => {
       creds = { ...fresh, serial: sn.serial };
       saveCreds();
       $("keyCode").value = "";
-      setMessage(t("activated", { name: keyHolder(creds), role: roleName(creds.role) }), "ok");
-      showView("home");
       log("Activation code redeemed");
+      if (creds.role === ROLE.admin) {
+        // An admin key needs its own admin password before it can manage users or settings.
+        showView("users");
+        setMessage(t("activatedChoosePassword", { name: keyHolder(creds) }), "ok");
+        $("newAdmin1").focus();
+      } else {
+        setMessage(t("activated", { name: keyHolder(creds), role: roleName(creds.role) }), "ok");
+        showView("home");
+      }
     },
     { needCreds: false },
   );
@@ -747,6 +754,9 @@ function renderUsersAccess() {
   $("adminCodeSection").hidden = !(creds && creds.role === ROLE.admin);
   // Which password the lock expects depends on the key: admins have their own, the owner uses the master password.
   $("usersKeyNote").textContent = !creds ? "" : creds.role === ROLE.owner ? t("usersKeyOwner") : t("usersKeyAdmin");
+  const needsPassword = Boolean(creds && creds.role === ROLE.admin && !creds.adminPasswordSet);
+  $("usersKeyNote").classList.toggle("callout", needsPassword);
+  if (needsPassword) $("usersKeyNote").textContent = t("chooseAdminPasswordFirst");
 }
 
 function renderUsers() {
@@ -797,6 +807,11 @@ function renderUsers() {
 async function refreshUsers(lock, code) {
   users = await lock.listUsers(code, creds);
   adminFailures = 0;
+  // The lock accepted this admin's password, so it has one: drop the "choose a password" reminder.
+  if (creds.role === ROLE.admin && !creds.adminPasswordSet) {
+    creds.adminPasswordSet = true;
+    saveCreds();
+  }
   renderUsers();
 }
 
@@ -859,6 +874,8 @@ $("setAdmin").onclick = () => {
     $("newAdmin1").value = "";
     $("newAdmin2").value = "";
     for (const input of document.querySelectorAll(".admin-code")) input.value = a;
+    creds.adminPasswordSet = true; // remembered with the key, so the reminder goes away
+    saveCreds();
     setMessage(t("passwordSet"), "ok");
   });
 };

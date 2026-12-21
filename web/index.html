@@ -155,6 +155,7 @@
     .nav { display: grid; gap: 8px; }
     .nav button { text-align: left; font-size: 18px; font-weight: 600; padding: 14px 16px; }
     .nav button[aria-current="page"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+    .hint.callout { color: var(--accent-ink); background: var(--accent); border-radius: 12px; padding: 10px 12px; font-weight: 600; }
     footer { text-align: center; font-size: 12px; color: var(--muted); }
     footer a { color: inherit; }
     body.demo .real-only { display: none; }
@@ -245,6 +246,7 @@
         <input id="keyCode" maxlength="6" autocomplete="off" spellcheck="false" data-i18n-placeholder="codePlaceholder">
       </label>
       <div class="row"><button id="activate" data-lock data-i18n="activate"></button></div>
+      <p class="hint" data-i18n="redeemAdminHint"></p>
       <p class="hint" data-i18n="keyHint"></p>
       <div class="row"><button id="forget" hidden data-i18n="forget"></button></div>
 
@@ -418,6 +420,6 @@
 
 </aside>
 
-<script type="module" src="app.js?v=1.2.0"></script>
+<script type="module" src="app.js?v=1.3.0"></script>
 </body>
 </html>
