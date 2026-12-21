@@ -299,7 +299,7 @@ function renderLocks() {
       connect.dataset.lock = "";
       connect.disabled = busy || document.body.classList.contains("no-bluetooth");
       connect.onclick = () => {
-        closeDrawer();
+        showView("home");
         target = l;
         device = null;
         preselected = permitted.get(l.deviceId) ?? null; // advanced mode: no dialog for a remembered lock
@@ -432,7 +432,8 @@ $("refresh").onclick = () =>
 $("pick").onclick = () => {
   device = null;
   target = null;
-  withLock(t("connecting"), async () => {}, { needCreds: Boolean(creds) });
+  // With a key, a freshly picked lock gets its own message; without one, say what to do next.
+  withLock(t("connecting"), async () => setMessage(t("lockFoundNoKey"), "ok"), { needCreds: Boolean(creds) });
 };
 
 $("activate").onclick = () => {
@@ -447,7 +448,7 @@ $("activate").onclick = () => {
       saveCreds();
       $("keyCode").value = "";
       setMessage(t("activated", { name: keyHolder(creds), role: roleName(creds.role) }), "ok");
-      closeDrawer();
+      showView("home");
       log("Activation code redeemed");
     },
     { needCreds: false },
@@ -698,11 +699,13 @@ function renderUsersAccess() {
   let reason = null;
   if (!creds) reason = t("usersNoKey");
   else if (!isAdminKey()) reason = t("usersNeedAdmin");
-  else if (adminFailures >= MAX_ADMIN_FAILURES) reason = t("usersTooManyFailures");
+  else if (adminFailures >= MAX_ADMIN_FAILURES) reason = `${t("usersTooManyFailures")} ${creds.role === ROLE.owner ? t("usersKeyOwner") : t("usersKeyAdmin")}`;
   note.textContent = reason ?? "";
   note.hidden = !reason;
   $("usersBody").hidden = Boolean(reason);
   $("adminCodeSection").hidden = !(creds && creds.role === ROLE.admin);
+  // Which password the lock expects depends on the key: admins have their own, the owner uses the master password.
+  $("usersKeyNote").textContent = !creds ? "" : creds.role === ROLE.owner ? t("usersKeyOwner") : t("usersKeyAdmin");
 }
 
 function renderUsers() {
@@ -963,7 +966,7 @@ $("setupLock").onclick = () => {
       $("setupPass2").value = "";
       setAdminFields(a);
       setMessage(t("setupDone"), "ok");
-      showTab("settings");
+      showView("settings");
     },
     { needCreds: false },
   );
@@ -981,7 +984,7 @@ $("recoverOwner").onclick = () => {
       $("recoverPass").value = "";
       setAdminFields(code);
       setMessage(t("recovered"), "ok");
-      closeDrawer();
+      showView("home");
     },
     { needCreds: false, admin: true },
   );
@@ -1050,20 +1053,41 @@ function fillOwnerForms() {
   $("setupOwnerName").placeholder = "owner";
 }
 
-// ---------- menu drawer ----------
+// ---------- pages and the menu ----------
 
-let lastFocus = null;
+// Every section is its own page on the main screen; the menu only navigates. URL hashes (#users) let the
+// browser's back button work.
+const VIEWS = { home: "viewHome", keys: "panelKeys", locks: "panelLocks", users: "panelUsers", settings: "panelSettings" };
+let currentView = "home";
 
-function openDrawer(tab = "keys") {
-  showTab(tab);
-  lastFocus = document.activeElement;
+function showView(name, { updateHash = true } = {}) {
+  if (!VIEWS[name]) name = "home";
+  currentView = name;
+  for (const [view, id] of Object.entries(VIEWS)) $(id).hidden = view !== name;
+  for (const b of document.querySelectorAll(".nav button")) {
+    if (b.dataset.view === name) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  }
+  if (name === "users") renderUsersAccess();
+  if (name === "settings") renderSettingsAccess();
+  if (updateHash) {
+    const hash = name === "home" ? "" : `#${name}`;
+    if (location.hash !== hash) history.pushState(null, "", hash || location.pathname + location.search);
+  }
+  closeDrawer();
+  window.scrollTo(0, 0);
+}
+
+window.addEventListener("popstate", () => showView(location.hash.slice(1) || "home", { updateHash: false }));
+
+function openDrawer() {
   $("drawer").inert = false;
   $("drawer").setAttribute("aria-hidden", "false");
   $("drawer").classList.add("open");
   $("backdrop").hidden = false;
   $("menuBtn").setAttribute("aria-expanded", "true");
   document.body.classList.add("drawer-open");
-  $(TABS[tab]?.[0] ?? "tabKeys").focus();
+  document.querySelector(`.nav button[data-view="${currentView}"]`)?.focus();
 }
 
 function closeDrawer() {
@@ -1074,33 +1098,13 @@ function closeDrawer() {
   $("backdrop").hidden = true;
   $("menuBtn").setAttribute("aria-expanded", "false");
   document.body.classList.remove("drawer-open");
-  lastFocus?.focus?.();
 }
 
-const TABS = {
-  keys: ["tabKeys", "panelKeys"],
-  locks: ["tabLocks", "panelLocks"],
-  users: ["tabUsers", "panelUsers"],
-  settings: ["tabSettings", "panelSettings"],
-};
-
-function showTab(tab) {
-  for (const [name, [tabId, panelId]] of Object.entries(TABS)) {
-    $(tabId).setAttribute("aria-selected", String(name === tab));
-    $(panelId).hidden = name !== tab;
-  }
-  if (tab === "users") renderUsersAccess();
-  if (tab === "settings") renderSettingsAccess();
-}
-
-$("menuBtn").onclick = () => openDrawer(creds || DEMO ? "locks" : "keys");
-$("openKeys").onclick = () => openDrawer("keys");
+$("menuBtn").onclick = openDrawer;
+$("openKeys").onclick = () => showView("keys");
 $("drawerClose").onclick = closeDrawer;
 $("backdrop").onclick = closeDrawer;
-$("tabKeys").onclick = () => showTab("keys");
-$("tabLocks").onclick = () => showTab("locks");
-$("tabUsers").onclick = () => showTab("users");
-$("tabSettings").onclick = () => showTab("settings");
+for (const b of document.querySelectorAll("[data-view]")) b.addEventListener("click", () => showView(b.dataset.view));
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeDrawer();
 });
@@ -1210,6 +1214,7 @@ initAdvanced();
 fillUserForm();
 fillSettingsSelects();
 fillOwnerForms();
+showView(location.hash.slice(1) || "home", { updateHash: false });
 renderUsersAccess();
 const last = DEMO ? null : JSON.parse(localStorage.getItem(STATUS_KEY) || "null");
 if (last) renderStatus(last.st, last.when);

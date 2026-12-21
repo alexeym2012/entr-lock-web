@@ -107,9 +107,6 @@
     @media (prefers-reduced-motion: reduce) { #drawer { transition: none; } }
     .drawer-head { display: flex; align-items: center; justify-content: space-between; }
     .drawer-head h2 { margin: 0; font-size: 20px; }
-    .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 4px; }
-    .tabs button { border: 0; background: transparent; border-radius: 10px; font-weight: 600; padding: 10px 4px; font-size: 14px; }
-    .tabs button[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
     label.spaced { margin-top: 20px; }
     body.drawer-open { overflow: hidden; }
     body:not(.demo) .demo-only { display: none; }
@@ -148,6 +145,16 @@
     details.sub[open] summary { margin-bottom: 12px; }
     .hint.warn { color: var(--warn); }
     button.danger { color: #fff; background: var(--warn); border-color: transparent; }
+    .view { display: grid; gap: 16px; }
+    .page-head { display: flex; align-items: center; gap: 12px; }
+    .page-head h2 { margin: 0; font-size: 22px; }
+    .page-body h3.first { margin-top: 0; }
+    #adminCodeSection { border-bottom: 1px solid var(--line); padding-bottom: 16px; margin-bottom: 16px; }
+    #message { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 8px 0; }
+    #message:empty { display: none; }
+    .nav { display: grid; gap: 8px; }
+    .nav button { text-align: left; font-size: 18px; font-weight: 600; padding: 14px 16px; }
+    .nav button[aria-current="page"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
     footer { text-align: center; font-size: 12px; color: var(--muted); }
     footer a { color: inherit; }
     body.demo .real-only { display: none; }
@@ -164,6 +171,8 @@
     </button>
   </header>
 
+  <p id="message" role="status"></p>
+
   <section class="card banner" id="noKeyBanner" hidden>
     <span data-i18n="noKeyBanner"></span>
     <button id="openKeys" data-i18n="openKeys"></button>
@@ -174,75 +183,61 @@
     <span data-i18n="demoBanner"></span><a href="./" data-i18n="demoExit"></a>
   </div>
 
-  <section class="card status" aria-live="polite">
-    <div><span data-i18n="lock"></span><b id="stLock">—</b></div>
-    <div><span data-i18n="door"></span><b id="stDoor">—</b></div>
-    <div><span data-i18n="battery"></span><b id="stBattery">—</b></div>
-    <div><span data-i18n="autoLock"></span><b id="stAuto">—</b></div>
-    <div id="stWhen" data-i18n="notReadYet"></div>
-  </section>
+  <div id="viewHome" class="view">
+    <section class="card status" aria-live="polite">
+      <div><span data-i18n="lock"></span><b id="stLock">—</b></div>
+      <div><span data-i18n="door"></span><b id="stDoor">—</b></div>
+      <div><span data-i18n="battery"></span><b id="stBattery">—</b></div>
+      <div><span data-i18n="autoLock"></span><b id="stAuto">—</b></div>
+      <div id="stWhen" data-i18n="notReadYet"></div>
+    </section>
 
-  <section id="controls">
-    <button id="open" class="big" data-lock data-i18n="open"></button>
-    <button id="close" class="big" data-lock data-i18n="close"></button>
-  </section>
+    <section id="controls">
+      <button id="open" class="big" data-lock data-i18n="open"></button>
+      <button id="close" class="big" data-lock data-i18n="close"></button>
+    </section>
 
-  <div class="row">
-    <button id="refresh" data-lock data-i18n="refresh"></button>
-    <button id="pick" class="real-only" data-lock data-i18n="pick"></button>
-  </div>
-
-  <p id="message" role="status"></p>
-
-  <section class="card" id="nearby" hidden>
-    <div class="nearby-head">
-      <h2 data-i18n="nearbyTitle"></h2>
-      <button id="scanBtn" data-i18n="scan"></button>
+    <div class="row">
+      <button id="refresh" data-lock data-i18n="refresh"></button>
+      <button id="pick" class="real-only" data-lock data-i18n="pick"></button>
     </div>
-    <p class="hint" id="nearbyEmpty" data-i18n="nearbyHint"></p>
-    <p class="hint" id="scanBroken" hidden><span data-i18n="scanUnsupported"></span> <button id="scanRetry" class="small" data-i18n="tryAgain"></button></p>
-    <ul id="nearbyList"></ul>
-  </section>
 
-  <section class="card" id="lockDetails" hidden aria-live="polite">
-    <h2 data-i18n="detailsTitle"></h2>
-    <p id="dMatch"></p>
-    <dl id="dList"></dl>
-    <p class="hint real-only" data-i18n="signalHint"></p>
-  </section>
+    <section class="card" id="nearby" hidden>
+      <div class="nearby-head">
+        <h2 data-i18n="nearbyTitle"></h2>
+        <button id="scanBtn" data-i18n="scan"></button>
+      </div>
+      <p class="hint" id="nearbyEmpty" data-i18n="nearbyHint"></p>
+      <p class="hint" id="scanBroken" hidden><span data-i18n="scanUnsupported"></span> <button id="scanRetry" class="small" data-i18n="tryAgain"></button></p>
+      <ul id="nearbyList"></ul>
+    </section>
 
-  <details class="card">
-    <summary data-i18n="log"></summary>
-    <pre id="log"></pre>
-  </details>
+    <section class="card" id="lockDetails" hidden aria-live="polite">
+      <h2 data-i18n="detailsTitle"></h2>
+      <p id="dMatch"></p>
+      <dl id="dList"></dl>
+      <p class="hint real-only" data-i18n="signalHint"></p>
+    </section>
 
-  <div id="modeNote" class="hint" hidden>
-    <span id="modeText"></span>
-    <span id="flagRow"> <code id="flagUrl"></code> <button id="copyFlag" class="small" data-i18n="copy"></button></span>
+    <details class="card">
+      <summary data-i18n="log"></summary>
+      <pre id="log"></pre>
+    </details>
+
+    <div id="modeNote" class="hint" hidden>
+      <span id="modeText"></span>
+      <span id="flagRow"> <code id="flagUrl"></code> <button id="copyFlag" class="small" data-i18n="copy"></button></span>
+    </div>
   </div>
 
-  <footer>
-    <a class="real-only" href="?demo" data-i18n="demoTry"></a><span class="real-only"> · </span>
-    <a href="https://github.com/alexeym2012/entr-lock-web" data-i18n="footer"></a>
-  </footer>
-</main>
-
-<div id="backdrop" hidden></div>
-<aside id="drawer" aria-hidden="true" aria-labelledby="drawerTitle" inert>
-  <div class="drawer-head">
-    <h2 id="drawerTitle" data-i18n="menu"></h2>
-    <button id="drawerClose" class="icon-btn" data-i18n-label="closeMenu">
-      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-    </button>
-  </div>
-  <div class="tabs" role="tablist">
-    <button role="tab" id="tabKeys" aria-controls="panelKeys" aria-selected="true" data-i18n="tabKeys"></button>
-    <button role="tab" id="tabLocks" aria-controls="panelLocks" aria-selected="false" data-i18n="tabLocks"></button>
-    <button role="tab" id="tabUsers" aria-controls="panelUsers" aria-selected="false" data-i18n="tabUsers"></button>
-    <button role="tab" id="tabSettings" aria-controls="panelSettings" aria-selected="false" data-i18n="tabSettings"></button>
-  </div>
-
-  <section id="panelKeys" role="tabpanel" aria-labelledby="tabKeys">
+  <section class="view" id="panelKeys" hidden>
+    <div class="page-head">
+      <button class="icon-btn back" data-view="home" data-i18n-label="back">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <h2 data-i18n="tabKeys"></h2>
+    </div>
+    <div class="card page-body">
     <p class="demo-only hint" data-i18n="demoKeys"></p>
     <div class="real-only">
       <p id="keyInfo"></p>
@@ -272,16 +267,44 @@
         <div class="row"><button id="recoverOwner" data-lock data-i18n="recoverButton"></button></div>
       </details>
     </div>
+    </div>
   </section>
 
-  <section id="panelLocks" role="tabpanel" aria-labelledby="tabLocks" hidden>
+  <section class="view" id="panelLocks" hidden>
+    <div class="page-head">
+      <button class="icon-btn back" data-view="home" data-i18n-label="back">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <h2 data-i18n="tabLocks"></h2>
+    </div>
+    <div class="card page-body">
     <p class="hint" id="locksEmpty" data-i18n="locksEmpty"></p>
     <ul id="lockList"></ul>
     <p class="hint" id="locksHintText" data-i18n="locksHint"></p>
+    </div>
   </section>
-  <section id="panelUsers" role="tabpanel" aria-labelledby="tabUsers" hidden>
+  <section class="view" id="panelUsers" hidden>
+    <div class="page-head">
+      <button class="icon-btn back" data-view="home" data-i18n-label="back">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <h2 data-i18n="tabUsers"></h2>
+    </div>
+    <div class="card page-body">
     <p class="hint" id="usersNeedAdmin" hidden></p>
     <div id="usersBody">
+      <p class="hint" id="usersKeyNote"></p>
+      <div id="adminCodeSection" hidden>
+        <h3 class="first" data-i18n="myPassword"></h3>
+        <label><span data-i18n="newPassword"></span>
+          <input id="newAdmin1" type="password" maxlength="6" autocomplete="new-password" spellcheck="false">
+        </label>
+        <label><span data-i18n="repeatPassword"></span>
+          <input id="newAdmin2" type="password" maxlength="6" autocomplete="new-password" spellcheck="false">
+        </label>
+        <p class="hint" data-i18n="passwordRules"></p>
+        <div class="row"><button id="setAdmin" data-lock data-i18n="setPassword"></button></div>
+      </div>
       <label><span data-i18n="adminPassword"></span>
         <input id="adminCode" class="admin-code" type="password" maxlength="6" autocomplete="off" spellcheck="false">
       </label>
@@ -311,20 +334,17 @@
       </div>
       <div class="row"><button id="addAccessory" data-lock data-i18n="addAccessory"></button></div>
 
-      <div id="adminCodeSection" hidden>
-        <h3 data-i18n="myPassword"></h3>
-        <label><span data-i18n="newPassword"></span>
-          <input id="newAdmin1" type="password" maxlength="6" autocomplete="new-password" spellcheck="false">
-        </label>
-        <label><span data-i18n="repeatPassword"></span>
-          <input id="newAdmin2" type="password" maxlength="6" autocomplete="new-password" spellcheck="false">
-        </label>
-        <p class="hint" data-i18n="passwordRules"></p>
-        <div class="row"><button id="setAdmin" data-lock data-i18n="setPassword"></button></div>
-      </div>
+    </div>
     </div>
   </section>
-  <section id="panelSettings" role="tabpanel" aria-labelledby="tabSettings" hidden>
+  <section class="view" id="panelSettings" hidden>
+    <div class="page-head">
+      <button class="icon-btn back" data-view="home" data-i18n-label="back">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <h2 data-i18n="tabSettings"></h2>
+    </div>
+    <div class="card page-body">
     <p class="hint" id="settingsNote" hidden></p>
     <div id="settingsBody">
       <label><span data-i18n="adminPassword"></span>
@@ -370,7 +390,31 @@
         <div class="row"><button id="factoryReset" class="danger" data-lock data-i18n="resetButton"></button></div>
       </div>
     </div>
+    </div>
   </section>
+
+  <footer>
+    <a class="real-only" href="?demo" data-i18n="demoTry"></a><span class="real-only"> · </span>
+    <a href="https://github.com/alexeym2012/entr-lock-web" data-i18n="footer"></a>
+  </footer>
+</main>
+
+<div id="backdrop" hidden></div>
+<aside id="drawer" aria-hidden="true" aria-labelledby="drawerTitle" inert>
+  <div class="drawer-head">
+    <h2 id="drawerTitle" data-i18n="menu"></h2>
+    <button id="drawerClose" class="icon-btn" data-i18n-label="closeMenu">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+  <nav class="nav">
+    <button data-view="home" data-i18n="navHome"></button>
+    <button data-view="keys" data-i18n="tabKeys"></button>
+    <button data-view="locks" data-i18n="tabLocks"></button>
+    <button data-view="users" data-i18n="tabUsers"></button>
+    <button data-view="settings" data-i18n="tabSettings"></button>
+  </nav>
+
 </aside>
 
 <script type="module" src="app.js"></script>
