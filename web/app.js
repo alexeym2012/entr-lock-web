@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=1.3.1";
-import { applyDocument, t } from "./i18n.js?v=1.3.1";
+} from "./entr.js?v=1.4.0";
+import { applyDocument, t } from "./i18n.js?v=1.4.0";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "1.3.1";
+const APP_VERSION = "1.4.0";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -336,13 +336,24 @@ const blockedUntil = () => Number(localStorage.getItem(BLOCK_KEY) || 0);
 const passwordBlocked = () => blockedUntil() > Date.now();
 let adminFailures = 0; // refused admin-password commands in this page session
 
-async function withLock(label, fn, { needCreds = true, admin = false } = {}) {
+/** Bluefy can stop the screen from dimming; a dimmed iPhone may suspend the app mid-command. */
+function keepScreenOn(on) {
+  if (typeof navigator.bluetooth?.setScreenDimEnabled !== "function") return;
+  try {
+    navigator.bluetooth.setScreenDimEnabled(!on);
+  } catch (err) {
+    log(`Couldn't change screen dimming: ${describeError(err)}`);
+  }
+}
+
+async function withLock(label, fn, { needCreds = true, admin = false, long = false } = {}) {
   if (busy) return;
   if (needCreds && !creds) {
     setMessage(t("needKey"), "error");
     return;
   }
   setBusy(true);
+  if (long) keepScreenOn(true);
   setMessage(`${label}…`);
   let lock;
   try {
@@ -412,6 +423,7 @@ async function withLock(label, fn, { needCreds = true, admin = false } = {}) {
     try {
       lock?.disconnect();
     } catch {}
+    if (long) keepScreenOn(false);
     setBusy(false);
   }
 }
@@ -509,8 +521,18 @@ function signalText(deviceId) {
 
 const savedByDevice = (id) => locks.find((l) => l.deviceId && l.deviceId === id);
 
+/** Names of everything navigator.bluetooth exposes, including browser-specific extras (Bluefy). */
+function bluetoothMembers() {
+  const names = new Set();
+  for (let o = navigator.bluetooth; o && o !== Object.prototype && o !== EventTarget.prototype; o = Object.getPrototypeOf(o)) {
+    for (const n of Object.getOwnPropertyNames(o)) if (n !== "constructor") names.add(n);
+  }
+  return [...names].sort();
+}
+
 function rememberPermitted(dev) {
   if (!dev?.id || permitted.has(dev.id)) return;
+  log(`Remembered ${dev.name ?? "device"}: advertisement watch ${typeof dev.watchAdvertisements === "function" ? "yes" : "no"}`);
   permitted.set(dev.id, dev);
   watchSignal(dev);
 }
@@ -678,6 +700,7 @@ async function initAdvanced() {
   if ("bluetooth" in navigator) {
     const yesNo = (v) => (v ? "yes" : "no");
     log(`Browser Bluetooth features: scanning ${yesNo(FEATURES.scan)}, remembered devices ${yesNo(FEATURES.remembered)}, signal watch ${yesNo(FEATURES.watch)}`);
+    log(`navigator.bluetooth offers: ${bluetoothMembers().join(", ") || "nothing"}`);
   }
   if (FEATURES.remembered) {
     // Remembered devices connect without the Bluetooth dialog (works in Bluefy too, without scanning).
@@ -707,8 +730,19 @@ $("copyFlag").onclick = async () => {
   }
 };
 // Never leave the lock connected when the page goes away: it can't talk to anything else meanwhile.
-window.addEventListener("pagehide", () => {
-  if (device?.gatt?.connected) device.gatt.disconnect();
+function releaseLock(reason) {
+  if (!device?.gatt?.connected) return;
+  log(`Disconnecting from the lock: ${reason}`);
+  device.gatt.disconnect();
+}
+window.addEventListener("pagehide", () => releaseLock("page closed"));
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") releaseLock("page hidden");
+});
+// Bluefy reports when the app itself moves to the background, where pagehide may not fire.
+navigator.bluetooth?.addEventListener?.("backgroundstatechanged", (e) => {
+  log(`Bluefy background state changed: ${JSON.stringify(e?.detail ?? e?.state ?? e?.type ?? "")}`);
+  releaseLock("app moved to the background");
 });
 
 // ---------- users (admin or owner key) ----------
@@ -1037,7 +1071,7 @@ $("setupLock").onclick = () => {
       setMessage(t("setupDone"), "ok");
       showView("settings");
     },
-    { needCreds: false },
+    { needCreds: false, long: true },
   );
 };
 
@@ -1084,7 +1118,7 @@ $("calibrate").onclick = () => {
   withLock(t("calibrating"), async (lock) => {
     await lock.calibrate(code, creds, { door: DOOR[$("calDoor").value], lockType: LOCK_TYPE[$("calType").value] });
     setMessage(t("calibrated"), "ok");
-  }, { admin: true });
+  }, { admin: true, long: true });
 };
 
 $("calibrateMagnet").onclick = () => {
@@ -1094,7 +1128,7 @@ $("calibrateMagnet").onclick = () => {
   withLock(t("calibrating"), async (lock) => {
     await lock.calibrateMagnet(code, creds);
     setMessage(t("magnetCalibrated"), "ok");
-  }, { admin: true });
+  }, { admin: true, long: true });
 };
 
 $("factoryReset").onclick = () => {
@@ -1111,7 +1145,7 @@ $("factoryReset").onclick = () => {
     device = null;
     $("resetConfirm").value = "";
     setMessage(t("resetDone"), "ok");
-  }, { admin: true });
+  }, { admin: true, long: true });
 };
 
 function fillOwnerForms() {
