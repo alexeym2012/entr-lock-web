@@ -42,7 +42,7 @@ const STRINGS = {
     lockErrors: {
       7: "wrong password (an admin key needs its own admin password, the owner key needs the master password)", 9: "the lock rejected this key", 13: "unknown user", 14: "wrong activation code",
       17: "the lock rejected this key", 23: "the lock is busy, try again", 25: "lock mechanism error",
-      27: "lock mechanism timeout", 33: "the lock battery is too low", 41: "too many pending keys",
+      27: "lock mechanism timeout", 28: "for security reasons the lock blocks password attempts for 30 minutes after wrong passwords", 33: "the lock battery is too low", 41: "too many pending keys",
     },
     lockErrGeneric: "The lock refused the command ({code}).",
     connecting: "Connecting",
@@ -88,6 +88,7 @@ const STRINGS = {
     tabUsers: "Users",
     usersKeyAdmin: "Your key is an admin key. The lock checks this key's own admin password, not the owner's master password. Set it once below, then use it here.",
     usersKeyOwner: "Your key is the owner key: use the lock's master password.",
+    passwordBlocked: "For security reasons the lock blocks password attempts after wrong passwords. Try again after {time}.",
     usersNoKey: "Add a key first (Keys tab).",
     usersNeedAdmin: "Managing users needs an admin or owner key. Yours is a user key.",
     usersTooManyFailures: "The lock refused the password three times, so this page stopped trying. Reload the page to try again.",

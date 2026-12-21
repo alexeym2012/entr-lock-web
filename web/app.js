@@ -318,6 +318,10 @@ function renderLocks() {
 }
 
 const MAX_ADMIN_FAILURES = 3;
+const SUSPENDED = 28; // the lock's 30-minute block after wrong passwords (the ENTR app shows the same wait)
+const BLOCK_KEY = "entr.passwordBlockedUntil";
+const blockedUntil = () => Number(localStorage.getItem(BLOCK_KEY) || 0);
+const passwordBlocked = () => blockedUntil() > Date.now();
 let adminFailures = 0; // refused admin-password commands in this page session
 
 async function withLock(label, fn, { needCreds = true, admin = false } = {}) {
@@ -381,6 +385,9 @@ async function withLock(label, fn, { needCreds = true, admin = false } = {}) {
       log(`Key linked to lock ${sn.serial}`);
     }
   } catch (err) {
+    if (err instanceof LockRefused && err.code === SUSPENDED) {
+      localStorage.setItem(BLOCK_KEY, String(Date.now() + 30 * 60 * 1000));
+    }
     if (admin && err instanceof LockRefused) {
       adminFailures += 1;
       renderUsersAccess();
@@ -683,7 +690,15 @@ for (const input of document.querySelectorAll(".admin-code")) {
   });
 }
 
+/** While the lock blocks password attempts, say until when instead of sending another password. */
+function complainIfBlocked() {
+  if (!passwordBlocked()) return false;
+  setMessage(t("passwordBlocked", { time: new Date(blockedUntil()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }), "error");
+  return true;
+}
+
 function adminCodeOrComplain(field = "adminCode") {
+  if (complainIfBlocked()) return null;
   const code = $(field).value;
   if (code.length !== 6) {
     setMessage(t("adminPasswordNeeded"), "error");
@@ -808,6 +823,7 @@ $("copyCode").onclick = async () => {
 };
 
 $("setAdmin").onclick = () => {
+  if (complainIfBlocked()) return;
   const a = $("newAdmin1").value;
   const b = $("newAdmin2").value;
   if (a !== b) return setMessage(t("passwordsDiffer"), "error");
@@ -973,6 +989,7 @@ $("setupLock").onclick = () => {
 };
 
 $("recoverOwner").onclick = () => {
+  if (complainIfBlocked()) return;
   const code = $("recoverPass").value;
   if (code.length !== 6) return setMessage(t("adminPasswordNeeded"), "error");
   if (!confirm(t("recoverConfirm"))) return;
