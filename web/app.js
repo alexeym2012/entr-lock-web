@@ -1,8 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js";
-import { applyDocument, t } from "./i18n.js";
+} from "./entr.js?v=1.1.0";
+import { applyDocument, t } from "./i18n.js?v=1.1.0";
+
+// Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
+const APP_VERSION = "1.1.0";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -656,6 +659,7 @@ async function initAdvanced() {
     renderNearby();
     return;
   }
+  log(`ENTR Lock ${APP_VERSION}`);
   if ("bluetooth" in navigator) {
     const yesNo = (v) => (v ? "yes" : "no");
     log(`Browser Bluetooth features: scanning ${yesNo(FEATURES.scan)}, remembered devices ${yesNo(FEATURES.remembered)}, signal watch ${yesNo(FEATURES.watch)}`);
@@ -1210,6 +1214,7 @@ class DemoLock {
 // ---------- start ----------
 
 applyDocument();
+$("appVersion").textContent = `v${APP_VERSION}`;
 document.body.classList.toggle("demo", DEMO);
 if (DEMO) {
   $("demoBanner").hidden = false;
