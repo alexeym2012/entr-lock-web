@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
-  advancedBluetooth, bluetoothFeatures, chooserFilters, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=1.4.2";
-import { applyDocument, t } from "./i18n.js?v=1.4.2";
+  advancedBluetooth, bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
+} from "./entr.js?v=1.4.3";
+import { applyDocument, t } from "./i18n.js?v=1.4.3";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "1.4.2";
+const APP_VERSION = "1.4.3";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -556,11 +556,15 @@ const firstEventLogged = new Set();
 function onAdvertisement(dev, e, source) {
   if (!firstEventLogged.has(dev.id)) {
     firstEventLogged.add(dev.id);
-    log(`First advertisement from ${dev.name ?? "a lock"} (via ${source}, ${e.rssi ?? "?"} dBm)`);
+    log(`First advertisement from ${dev.name ?? "a lock"} (via ${source}, ${e.rssi ?? "?"} dBm): ${describeAdvertisement(e)}`);
   }
   lastHeard.set(dev.id, Date.now());
   signals.set(dev.id, { rssi: e.rssi, at: Date.now() });
-  const info = readAdvertisement(e);
+  // The event comes from a remembered lock, so it is one even if the browser leaves out its name or device.
+  const info = readAdvertisement(
+    { manufacturerData: e.manufacturerData, uuids: e.uuids, rssi: e.rssi, txPower: e.txPower, name: e.name ?? dev.name, device: dev },
+    { knownLock: true },
+  );
   if (info) {
     // Remembered locks also feed the nearby list, which matters where scanning doesn't work (macOS, Bluefy).
     const prev = nearby.get(dev.id);

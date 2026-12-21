@@ -760,14 +760,13 @@ function decodeLockName(mark, raw) {
  * Read an `advertisementreceived` event. Returns null for devices that aren't ENTR locks.
  * `lockName` and `state` need the manufacturer data, which some platforms (Chrome on macOS) don't pass on.
  */
-export function readAdvertisement(event) {
-  const view = event.manufacturerData?.get(MANUFACTURER_ID);
-  const data = view ? new Uint8Array(view.buffer, view.byteOffset, view.byteLength) : null;
+export function readAdvertisement(event, { knownLock = false } = {}) {
+  const data = manufacturerBytes(event.manufacturerData, MANUFACTURER_ID);
   const fromData = data && data.length >= 2 && data[0] === 0xe7;
   const btName = event.name ?? event.device?.name ?? "";
   const byName = btName === "E" || btName === "entr" || btName.startsWith("ENTR");
   const byService = (event.uuids ?? []).includes(GATT.request);
-  if (!fromData && !byName && !byService) return null;
+  if (!fromData && !byName && !byService && !knownLock) return null;
   let lockName = null;
   let state = null;
   if (fromData) {
@@ -775,6 +774,30 @@ export function readAdvertisement(event) {
     if (data[1] >> 4 === 1 && data.length > 5) lockName = decodeLockName(data[4], data.subarray(5, 17)) || null;
   }
   return { device: event.device, deviceId: event.device?.id ?? "", btName, lockName, state, rssi: event.rssi ?? null, txPower: event.txPower ?? null, seenAt: Date.now() };
+}
+
+/**
+ * Manufacturer data for one company id, whatever shape the browser uses: a Map (standard), a plain object
+ * keyed by id, holding a DataView, ArrayBuffer, typed array or plain array.
+ */
+function manufacturerBytes(md, companyId) {
+  if (!md) return null;
+  let value = typeof md.get === "function" ? md.get(companyId) : md[companyId] ?? md[String(companyId)] ?? md[`0x${companyId.toString(16).padStart(4, "0")}`];
+  if (value == null) return null;
+  if (value instanceof DataView) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  if (Array.isArray(value)) return Uint8Array.from(value);
+  if (typeof value === "string" && /^([0-9a-f]{2})+$/i.test(value)) return fromHex(value);
+  return null;
+}
+
+/** A short description of an advertisement event's shape, for diagnosing browser differences. */
+export function describeAdvertisement(event) {
+  const md = event.manufacturerData;
+  const mdShape = !md ? "none" : typeof md.get === "function" ? `Map(${[...(md.keys?.() ?? [])].join(",")})` : `object(${Object.keys(md).join(",")})`;
+  const bytes = manufacturerBytes(md, MANUFACTURER_ID);
+  return `name=${JSON.stringify(event.name ?? null)}, device=${event.device ? "yes" : "no"}, manufacturerData=${mdShape}${bytes ? ` [${toHex(bytes)}]` : ""}, uuids=${(event.uuids ?? []).length}`;
 }
 
 /** Scan for ENTR locks nearby; calls onLock(info) for every advertisement. Returns a function that stops the scan. */
