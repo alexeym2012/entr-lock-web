@@ -1,5 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <rect width="512" height="512" rx="112" fill="#e6d43a"/>
-  <path d="M176 120H120v272h56M336 120h56v272h-56" fill="none" stroke="#1d1c16" stroke-width="36" stroke-linecap="square"/>
-  <path d="M208 176h104M208 256h88M208 336h104M208 176v160" fill="none" stroke="#1d1c16" stroke-width="40" stroke-linecap="square"/>
+  <g transform="translate(71.7 4.7) scale(.72)" fill="none" stroke="#1d1c16" stroke-linecap="square">
+    <path d="M176 120H120v272h56M336 120h56v272h-56" stroke-width="36"/>
+    <path d="M208 176h104M208 256h88M208 336h104M208 176v160" stroke-width="40"/>
+  </g>
+  <!-- WEB, drawn as shapes so it looks the same without any font -->
+  <path fill="#1d1c16" d="M138 346h21l11 47 12-47h18l12 47 11-47h21l-21 78h-21l-11-42-11 42h-21zM257 346h50v18h-29v12h25v17h-25v13h29v18h-50z"/>
+  <path fill="#1d1c16" fill-rule="evenodd" d="M321 346h34l15 13v18l-7 8 9 8v18l-15 13h-36zM342 363v14h8v-14zM342 392v15h9v-15z"/>
 </svg>
