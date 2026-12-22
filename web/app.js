@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=2.0.10";
-import { applyDocument, t } from "./i18n.js?v=2.0.10";
+} from "./entr.js?v=2.0.11";
+import { applyDocument, t } from "./i18n.js?v=2.0.11";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "2.0.10";
+const APP_VERSION = "2.0.11";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -1286,7 +1286,7 @@ async function initAdvanced() {
     $("flagRow").hidden = true;
   }
   $("locksHintText").textContent = ADVANCED ? t("locksHintAdvanced") : t("locksHint");
-  $("flagUrl").replaceChildren(...FLAG_URLS.map((u) => Object.assign(document.createElement("div"), { textContent: u })));
+  $("flagList").replaceChildren(...FLAG_URLS.map(flagButton));
   if (DEMO) {
     for (const n of demoNearby()) nearby.set(n.deviceId, n);
     renderNearby();
@@ -1327,14 +1327,24 @@ $("scanRetry").onclick = () => {
   localStorage.removeItem(SCAN_BROKEN_KEY);
   renderScanAvailability();
 };
-$("copyFlag").onclick = async () => {
-  try {
-    await navigator.clipboard.writeText(FLAG_URLS.join("\n"));
-    setMessage(t("flagCopied"), "ok");
-  } catch {
-    setMessage(t("copyFailed"), "error");
-  }
-};
+/** Browsers don't let a site open chrome:// addresses, so a tap copies one for the address bar. */
+function flagButton(url) {
+  const button = Object.assign(document.createElement("button"), { className: "flag" });
+  const code = Object.assign(document.createElement("code"), { textContent: url });
+  const hint = Object.assign(document.createElement("small"), { textContent: t("flagTapToCopy") });
+  button.append(code, hint);
+  button.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      for (const other of $("flagList").querySelectorAll("small")) other.textContent = t("flagTapToCopy");
+      hint.textContent = t("flagCopied");
+    } catch {
+      getSelection().selectAllChildren(code);
+      hint.textContent = t("flagCopyFailed");
+    }
+  };
+  return button;
+}
 // Never leave the lock connected when the page goes away: it can't talk to anything else meanwhile.
 function releaseLock(reason) {
   if (!device?.gatt?.connected) return;

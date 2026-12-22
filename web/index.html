@@ -168,6 +168,10 @@
     .bars i.on { background: var(--ok); }
     #modeNote { text-align: center; }
     #modeNote code { overflow-wrap: anywhere; }
+    #flagRow ol { text-align: left; margin: 8px 0 12px; padding-left: 22px; display: grid; gap: 4px; }
+    #flagList { display: grid; gap: 8px; }
+    #flagList .flag { display: grid; gap: 4px; text-align: left; padding: 10px 14px; font-size: 13px; }
+    #flagList small { color: var(--muted); }
     details.sub { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 14px; }
     details.sub summary { margin-bottom: 0; }
     details.sub[open] summary { margin-bottom: 12px; }
@@ -271,7 +275,10 @@
 
     <div id="modeNote" class="hint" hidden>
       <span id="modeText"></span>
-      <span id="flagRow"> <code id="flagUrl"></code> <button id="copyFlag" class="small" data-i18n="copy"></button></span>
+      <div id="flagRow">
+        <ol><li data-i18n="flagStep1"></li><li data-i18n="flagStep2"></li><li data-i18n="flagStep3"></li></ol>
+        <div id="flagList"></div>
+      </div>
     </div>
   </div>
 
@@ -474,6 +481,6 @@
 
 </aside>
 
-<script type="module" src="app.js?v=2.0.10"></script>
+<script type="module" src="app.js?v=2.0.11"></script>
 </body>
 </html>
