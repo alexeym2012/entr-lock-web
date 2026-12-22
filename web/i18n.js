@@ -239,6 +239,7 @@ const STRINGS = {
     resetConfirmDialog: "Really erase all users and settings from this lock? This can't be undone.",
     resetting: "Resetting the lock",
     resetDone: "The lock was reset to factory settings. Set it up again in Menu → Keys.",
+    contact: "Questions or suggestions? Write to me:",
     footer: "Open source on GitHub · not affiliated with ASSA ABLOY, Mul-T-Lock, Yale or TESA",
   },
 

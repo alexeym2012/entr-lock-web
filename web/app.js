@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement,
-} from "./entr.js?v=2.0.12";
-import { applyDocument, t } from "./i18n.js?v=2.0.12";
+} from "./entr.js?v=2.0.13";
+import { applyDocument, t } from "./i18n.js?v=2.0.13";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "2.0.12";
+const APP_VERSION = "2.0.13";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";

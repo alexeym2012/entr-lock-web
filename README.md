@@ -176,6 +176,10 @@ Issues and pull requests are welcome, especially:
 
 If this project saved you from the ENTR app, please give it a ⭐. It helps other ENTR owners find it.
 
+## Contact
+
+Questions or suggestions? Write to Alexey Murashkevich: <alexeym.bpsys@gmail.com>.
+
 ## License
 
 [MIT](LICENSE)
