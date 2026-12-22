@@ -782,7 +782,10 @@ export function readAdvertisement(event, { knownLock = false } = {}) {
  */
 function manufacturerBytes(md, companyId) {
   if (!md) return null;
-  let value = typeof md.get === "function" ? md.get(companyId) : md[companyId] ?? md[String(companyId)] ?? md[`0x${companyId.toString(16).padStart(4, "0")}`];
+  // Keys may be numbers, or decimal or hexadecimal strings ("360", "0168", "0x0168").
+  const isCompany = (k) => Number(k) === companyId || (typeof k === "string" && /^(0x)?[0-9a-f]{4}$/i.test(k) && parseInt(k, 16) === companyId);
+  const entries = typeof md.get === "function" ? [...md.entries()] : Object.entries(md);
+  const value = entries.find(([k]) => isCompany(k))?.[1];
   if (value == null) return null;
   if (value instanceof DataView) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
   if (value instanceof ArrayBuffer) return new Uint8Array(value);
@@ -796,8 +799,8 @@ function manufacturerBytes(md, companyId) {
 export function describeAdvertisement(event) {
   const md = event.manufacturerData;
   const mdShape = !md ? "none" : typeof md.get === "function" ? `Map(${[...(md.keys?.() ?? [])].join(",")})` : `object(${Object.keys(md).join(",")})`;
-  const bytes = manufacturerBytes(md, MANUFACTURER_ID);
-  return `name=${JSON.stringify(event.name ?? null)}, device=${event.device ? "yes" : "no"}, manufacturerData=${mdShape}${bytes ? ` [${toHex(bytes)}]` : ""}, uuids=${(event.uuids ?? []).length}`;
+  const data = manufacturerBytes(md, MANUFACTURER_ID);
+  return `name=${JSON.stringify(event.name ?? null)}, device=${event.device ? "yes" : "no"}, manufacturerData=${mdShape}${data ? ` [${toHex(data)}]` : ""}, uuids=${(event.uuids ?? []).length}`;
 }
 
 /** Scan for ENTR locks nearby; calls onLock(info) for every advertisement. Returns a function that stops the scan. */

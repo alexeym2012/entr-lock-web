@@ -352,11 +352,26 @@ async function pickDevice({ choose = false } = {}) {
     if (err?.name === "NotFoundError" || err?.name === "SecurityError") throw err;
     // Some browsers (seen in Bluefy on iPhone) reject filters they don't support with a bare code.
     log(`Bluetooth dialog failed (${describeError(err)}); retrying with name filters only`, "error");
-    device = await navigator.bluetooth.requestDevice({ filters: [{ name: "E" }, { name: "entr" }, { namePrefix: "ENTR" }], ...optional });
+    const byName = { filters: [{ name: "E" }, { name: "entr" }, { namePrefix: "ENTR" }], ...optional };
+    try {
+      // Without optionalManufacturerData the browser leaves the lock's name out of its advertisements.
+      device = await navigator.bluetooth.requestDevice({ ...byName, optionalManufacturerData: [MANUFACTURER_ID] });
+    } catch (again) {
+      if (again?.name === "NotFoundError" || again?.name === "SecurityError") throw again;
+      log(`Asking for manufacturer data failed too (${describeError(again)}); retrying without it`, "error");
+      device = await navigator.bluetooth.requestDevice(byName);
+    }
   }
   log(`Selected device: ${device.name ?? "unnamed"}`);
   setForgotten(device.id, false); // picked again: back in the lists
-  if (FEATURES.remembered) rememberPermitted(device);
+  if (FEATURES.remembered) {
+    // Picking may allow more than before (manufacturer data): follow the lock afresh through the new device object.
+    watchers.get(device.id)?.();
+    watchers.delete(device.id);
+    permitted.delete(device.id);
+    loggedShapes.delete(device.id);
+    rememberPermitted(device);
+  }
   return { device, fresh: true };
 }
 
@@ -762,13 +777,17 @@ const searchUntil = new Map(); // device id → time until which the page shows 
 let loadingKnown = false; // waiting for the browser's list of remembered devices
 const isSearching = (id) => !nearby.has(id) && (searchUntil.get(id) ?? 0) > Date.now();
 const lastHeard = new Map(); // device id → time of its latest advertisement
-const firstEventLogged = new Set();
+const loggedShapes = new Map(); // device id → different advertisements logged so far, for diagnosing browsers
+const MAX_LOGGED_SHAPES = 6;
 const watchers = new Map(); // device id → stops following its advertisements
 
 function onAdvertisement(dev, e, source) {
-  if (!firstEventLogged.has(dev.id)) {
-    firstEventLogged.add(dev.id);
-    log(`First advertisement from ${dev.name ?? "a lock"} (via ${source}, ${e.rssi ?? "?"} dBm): ${describeAdvertisement(e)}`);
+  // Locks alternate between advertisements and only some carry the name, so log each different one.
+  const shapes = loggedShapes.get(dev.id) ?? loggedShapes.set(dev.id, new Set()).get(dev.id);
+  const shape = describeAdvertisement(e);
+  if (shapes.size < MAX_LOGGED_SHAPES && !shapes.has(shape)) {
+    shapes.add(shape);
+    log(`Advertisement ${shapes.size} from ${lockLabel(savedByDevice(dev.id) ?? { nickname: dev.name })} (via ${source}, ${e.rssi ?? "?"} dBm): ${shape}`);
   }
   lastHeard.set(dev.id, Date.now());
   signals.set(dev.id, { rssi: e.rssi, at: Date.now() });
