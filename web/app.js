@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=2.0.5";
-import { applyDocument, t } from "./i18n.js?v=2.0.5";
+} from "./entr.js?v=2.0.6";
+import { applyDocument, t } from "./i18n.js?v=2.0.6";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "2.0.5";
+const APP_VERSION = "2.0.6";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -722,7 +722,8 @@ const MOTOR_MS = 1500; // the motor's running time, before the new state can be 
 const QUICK_FAILURE_MS = 3000;
 const KEEP_ASKING_MS = 15000;
 const RETRY_GAP_MS = 300; // least time between two attempts
-const RETRY_QUIET_MS = 1000; // while the lock's signal isn't heard
+const RETRY_QUIET_MS = 1000; // between attempts if the browser can't listen for the lock
+const LISTEN_MS = 2500; // a lock in range is normally heard well within this
 const BUSY = 23; // the lock's answer while its motor is still running
 const MAX_ADVANCE_TRIES = 3; // connections started by the page itself, per visit
 const FULL_START_KEY = "entr.fullStart"; // set if a lock turns out to need version and serial number read first
@@ -843,6 +844,32 @@ async function runDoor(d) {
   if (command) setMessage(humanError(error), "error");
 }
 
+/**
+ * Wait until the lock's signal is heard after the moment `since`, at least `gap` ms after it. Listening that stays
+ * silent is restarted; after a few rounds, or if the browser can't listen, it returns anyway.
+ */
+async function hearLock(d, since, gap = 0) {
+  const { id } = d.dev;
+  const heard = () => (heardAt.get(id) ?? -1) > since;
+  const pause = (ms, over) =>
+    new Promise((resolve) => {
+      const done = () => (clearTimeout(timer), resolve());
+      const timer = setTimeout(done, ms);
+      d.wake = d.heard = () => (d.ended || over()) && done();
+    });
+  const listens = () => typeof d.dev.watchAdvertisements === "function" && !unwatchable.has(id);
+  if (gap) await pause(gap - (performance.now() - since), () => false);
+  for (let round = 0; round < 3 && !d.ended && listens() && !heard(); round++) {
+    if (round) {
+      log("The lock isn't heard; listening anew");
+      relisten.get(id)?.();
+    }
+    await pause(LISTEN_MS + (round ? RELISTEN_PAUSE_MS : 0), () => heard() || !listens());
+  }
+  if (!listens() && gap && !d.ended) await pause(RETRY_QUIET_MS - gap, () => false);
+  d.wake = d.heard = null;
+}
+
 /** Connect and restore the encrypted session. */
 async function connectDoor(d) {
   const { serial } = d.key;
@@ -851,6 +878,9 @@ async function connectDoor(d) {
   const open = async (full) => {
     let refused = 0;
     let reason = "";
+    // Bluefy refuses a lock it hasn't heard yet, and such a refusal seems to silence the listening: hear it first.
+    if (!firstHeard.has(d.dev.id)) await hearLock(d, 0);
+    if (d.ended) return null;
     for (const from = performance.now(); ; ) {
       const tried = performance.now();
       d.session = new EntrSession(d.dev, log);
@@ -864,22 +894,12 @@ async function connectDoor(d) {
       } catch (err) {
         // Some browsers refuse at once until they've noticed the lock: keep asking instead of waiting for a signal.
         const now = performance.now();
-        if (d.ended || now - tried > QUICK_FAILURE_MS || now - from > KEEP_ASKING_MS) throw err;
+        if (now - from > KEEP_ASKING_MS) err.final = true; // asked long enough, no second round
+        if (d.ended || now - tried > QUICK_FAILURE_MS || err.final) throw err;
         if (!refused++) log(`Not connected yet (${describeError(err)}); asking again`);
         reason = describeError(err);
         d.session.disconnect(); // only tidies up: there's no connection to drop, and dropping one may disturb the browser
-        // The next attempt has the best chance right after the lock's signal is heard. Asking too often doesn't help:
-        // with 0.1 s between attempts Bluefy once refused for 13 s.
-        await new Promise((resolve) => {
-          const go = () => (clearTimeout(timer), resolve());
-          let timer = setTimeout(go, refused === 1 ? RETRY_GAP_MS : RETRY_QUIET_MS);
-          d.wake = go;
-          d.heard = () => {
-            clearTimeout(timer);
-            timer = setTimeout(go, Math.max(0, RETRY_GAP_MS - (performance.now() - tried)));
-          };
-        });
-        d.wake = d.heard = null;
+        await hearLock(d, tried, RETRY_GAP_MS);
         if (d.ended) return null;
       }
     }
@@ -1045,6 +1065,9 @@ function bars(rssi) {
 
 const FRESH_MS = 60000; // older signals don't say where the lock is now
 const firstHeard = new Map(); // device id → ms after the page opened
+const heardAt = new Map(); // device id → performance.now() of the latest signal
+const unwatchable = new Set(); // device ids the browser refuses to listen for
+const relisten = new Map(); // device id → function that starts listening afresh
 const answered = new Map(); // device id → when it last answered over a connection
 
 /** The latest signal, unless it's too old to mean anything. */
@@ -1135,6 +1158,7 @@ function rememberPermitted(dev) {
  * while the page is visible.
  */
 const WATCH_CYCLE_MS = 12000;
+const RELISTEN_PAUSE_MS = 1000;
 const SEARCH_MS = 25000; // how long a silent lock counts as being looked for: two watch cycles
 const searchUntil = new Map(); // device id → time until which the page shows it's listening for the lock
 let loadingKnown = false; // waiting for the browser's list of remembered devices
@@ -1154,7 +1178,11 @@ function onAdvertisement(dev, e, source) {
     log(`Advertisement ${shapes.size} from ${lockLabel(savedByDevice(dev.id) ?? { nickname: dev.name })} (via ${source}, ${e.rssi ?? "?"} dBm): ${shape}`);
   }
   lastHeard.set(dev.id, Date.now());
-  if (!firstHeard.has(dev.id)) firstHeard.set(dev.id, Math.round(performance.now()));
+  heardAt.set(dev.id, performance.now());
+  if (!firstHeard.has(dev.id)) {
+    firstHeard.set(dev.id, Math.round(performance.now()));
+    log(`${lockLabel(savedByDevice(dev.id) ?? { nickname: dev.name })} first heard ${firstHeard.get(dev.id)} ms after the page opened`);
+  }
   if (door?.dev.id === dev.id) door.heard?.();
   signals.set(dev.id, { rssi: e.rssi, at: Date.now() });
   // The event comes from a remembered lock, so it is one even if the browser leaves out its name or device.
@@ -1205,23 +1233,34 @@ function watchSignal(dev) {
     } catch (err) {
       if (!failed) log(`Can't follow the signal of ${dev.name ?? "a lock"}: ${describeError(err)}`);
       failed = true;
+      unwatchable.add(dev.id);
+      if (door?.dev.id === dev.id) door.wake?.();
       searchUntil.delete(dev.id);
       scheduleRender();
       return false;
     }
     failed = false;
+    unwatchable.delete(dev.id);
     if (!started) {
       started = true;
       log(`Watching advertisements of ${dev.name ?? "a lock"} (watching: ${dev.watchingAdvertisements ?? "?"})`);
     }
     return true;
   };
+  let restarting = false;
+  const restart = async () => {
+    if (restarting || stopped) return;
+    restarting = true;
+    stop?.abort();
+    await new Promise((r) => setTimeout(r, RELISTEN_PAUSE_MS));
+    await start(); // a failure here can pass (the lock was busy or connected): try again next cycle
+    restarting = false;
+  };
+  relisten.set(dev.id, restart);
   const check = async () => {
     if (stopped) return;
     if (document.visibilityState === "visible" && Date.now() - (lastHeard.get(dev.id) ?? 0) > WATCH_CYCLE_MS) {
-      stop?.abort();
-      await new Promise((r) => setTimeout(r, 1000));
-      await start(); // a failure here can pass (the lock was busy or connected): try again next cycle
+      await restart();
     }
     setTimeout(check, WATCH_CYCLE_MS);
   };
