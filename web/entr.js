@@ -329,6 +329,8 @@ function decodeState(bits, battery, passcode) {
 
 // ---------- Bluetooth link ----------
 
+const CONNECT_TIMEOUT_MS = 20000;
+
 const copyValue = (view) => new Uint8Array(view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength));
 
 class Link {
@@ -348,7 +350,7 @@ class Link {
 
   async open() {
     this.log("Connecting over Bluetooth…");
-    const server = await this.device.gatt.connect();
+    const server = await this.connectGatt();
     const request = await server.getPrimaryService(GATT.request);
     const response = await server.getPrimaryService(GATT.response);
     this.out = await request.getCharacteristic(GATT.requestControl);
@@ -360,6 +362,24 @@ class Link {
     this.device.addEventListener("gattserverdisconnected", this.onGone);
     await this.in.startNotifications();
     await this.inData.startNotifications();
+  }
+
+  /** Some browsers wait forever for a lock that's out of range: give up after a while. */
+  async connectGatt() {
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new DOMException("the lock didn't answer the connection request", "NetworkError"));
+        try {
+          this.device.gatt.disconnect(); // also cancels an attempt still in progress
+        } catch {}
+      }, CONNECT_TIMEOUT_MS);
+    });
+    try {
+      return await Promise.race([this.device.gatt.connect(), timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   close() {

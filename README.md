@@ -108,7 +108,7 @@ Please [report how it went](https://github.com/alexeym2012/entr-lock-web/issues/
      master password, then calibrate it in **☰ → Settings**.
    - **Recover owner access** if you know the lock's master password. The device that was the owner
      (usually the ENTR app) loses owner access.
-3. Tap **Refresh status** and pick your lock in the browser's Bluetooth dialog. ENTR locks show up as
+3. Tap **↻** in the status card and pick your lock in the browser's Bluetooth dialog. ENTR locks show up as
    **“E”** (or **“entr”** after the first connection). The app shows the lock's details and checks
    that your key belongs to it.
 4. Tap **Unlock** or **Lock**.

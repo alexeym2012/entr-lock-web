@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=1.8.2";
-import { applyDocument, t } from "./i18n.js?v=1.8.2";
+} from "./entr.js?v=1.9.0";
+import { applyDocument, t } from "./i18n.js?v=1.9.0";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "1.8.2";
+const APP_VERSION = "1.9.0";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -28,6 +28,9 @@ const ACTIVE_KEY = "entr.active";
 let activeSerial = creds?.serial ?? (DEMO ? null : localStorage.getItem(ACTIVE_KEY));
 let device = null;
 let busy = false;
+let autoRead = null; // promise of the status reading the page starts by itself, while it runs
+let autoReadDone = false; // once per page load
+let queued = false; // Unlock or Lock was tapped during it
 let picking = false; // busy, but only waiting for the browser's Bluetooth list: controls stay enabled
 const locked = () => busy && !picking;
 let currentSerial = null; // serial of the lock in the current or last connection
@@ -109,6 +112,8 @@ function setBusy(on) {
   document.body.classList.toggle("busy", locked());
   const off = document.body.classList.contains("no-bluetooth");
   for (const b of document.querySelectorAll("button[data-lock]")) b.disabled = locked() || off;
+  // The page's own status reading doesn't hold up Unlock and Lock: they run right after it.
+  if (autoRead && !queued) for (const id of ["open", "close"]) $(id).disabled = off;
 }
 
 /**
@@ -607,8 +612,9 @@ function keepScreenOn(on) {
   }
 }
 
-async function withLock(label, fn, { needCreds = true, admin = false, long = false, choose = false } = {}) {
+async function withLock(label, fn, { needCreds = true, admin = false, long = false, choose = false, auto = false } = {}) {
   if (busy) return;
+  autoReadDone = true; // any connection reads the status, so there's no need for another
   if (needCreds && !creds) {
     setMessage(t("needKey"), "error");
     return;
@@ -691,7 +697,8 @@ async function withLock(label, fn, { needCreds = true, admin = false, long = fal
     const own = creds?.serial && findLock(creds.serial)?.deviceId;
     if (own && permitted.has(own) && device?.id !== own) device = null;
     log(`Error: ${describeError(err)}`, "error");
-    setMessage(humanError(err), err?.name === "NotFoundError" ? "info" : "error");
+    if (auto) setMessage(t("autoReadFailed"));
+    else setMessage(humanError(err), err?.name === "NotFoundError" ? "info" : "error");
   } finally {
     target = null;
     wantedDeviceId = null;
@@ -711,23 +718,54 @@ async function statusAfterMotor(lock) {
   }
 }
 
+/**
+ * Read the active lock's status once after the page opens. Only when it's remembered, so no Bluetooth list opens,
+ * and, where the browser follows signals, only once the lock is heard, so nobody waits for a lock that's far away.
+ */
+function readStatusOnOpen() {
+  if (DEMO || autoReadDone || busy || naming || !creds?.serial || currentView !== "home" || document.visibilityState !== "visible") return;
+  const deviceId = findLock(creds.serial)?.deviceId;
+  const dev = permitted.get(deviceId);
+  if (!dev || (typeof dev.watchAdvertisements === "function" && !freshSignal(deviceId))) return;
+  let ok = false;
+  const reading = withLock(t("autoReading"), async () => (ok = true), { auto: true }); // connecting reads the status
+  autoRead = reading.finally(() => {
+    autoRead = null;
+    if (ok && !queued) setMessage("");
+  });
+  setBusy(busy); // now that autoRead is set, let Unlock and Lock through
+}
+
+/** Run a command now, or right after the page's own status reading. */
+async function afterAutoRead(label, run) {
+  if (queued) return;
+  if (autoRead) {
+    queued = true;
+    setBusy(busy);
+    setMessage(`${label}…`);
+    await autoRead;
+    queued = false;
+  }
+  run();
+}
+
 // ---------- actions ----------
 
-$("open").onclick = () =>
+$("open").onclick = () => afterAutoRead(t("unlocking"), () =>
   withLock(t("unlocking"), async (lock) => {
     await lock.unlock(creds);
     setMessage(lock.state?.autoLock ? t("unlockedAuto") : t("unlockedMsg"), "ok");
     log("Unlock confirmed");
     await statusAfterMotor(lock);
-  });
+  }));
 
-$("close").onclick = () =>
+$("close").onclick = () => afterAutoRead(t("locking"), () =>
   withLock(t("locking"), async (lock) => {
     await lock.lock(creds);
     setMessage(t("lockedMsg"), "ok");
     log("Lock confirmed");
     await statusAfterMotor(lock);
-  });
+  }));
 
 $("refresh").onclick = () =>
   withLock(t("reading"), async (lock) => {
@@ -909,6 +947,7 @@ function onAdvertisement(dev, e, source) {
     if (saved && info.lockName && saved.advertisedName !== info.lockName) updateLock(saved.serial, { advertisedName: info.lockName });
   }
   scheduleRender();
+  readStatusOnOpen();
 }
 
 // Some browsers (Bluefy) may dispatch advertisements on navigator.bluetooth instead of the device.
@@ -1171,6 +1210,8 @@ function showNearbySection() {
     $("nearbyEmpty").textContent = t("nearbyWatchOnly");
     $("nearbyEmpty").hidden = loadingKnown || nearby.size > 0 || permitted.size > 0;
   }
+  // "Find a new lock" in that section does the same as "Choose another lock".
+  $("pickRow").hidden = !$("nearby").hidden && !$("noScan").hidden;
 }
 
 function renderScanAvailability() {
@@ -1217,6 +1258,7 @@ async function initAdvanced() {
       renderNearbySearch();
     }
     log(`Remembered devices: ${permitted.size}`);
+    readStatusOnOpen();
     if (!ADVANCED) $("locksHintText").textContent = t("locksHintRemembered");
     renderLocks();
   }
