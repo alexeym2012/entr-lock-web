@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=1.7.0";
-import { applyDocument, t } from "./i18n.js?v=1.7.0";
+} from "./entr.js?v=1.8.0";
+import { applyDocument, t } from "./i18n.js?v=1.8.0";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "1.7.0";
+const APP_VERSION = "1.8.0";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -280,6 +280,8 @@ function renderUsing() {
   const serial = creds ? creds.serial : activeSerial;
   const saved = findLock(serial);
   $("using").hidden = !creds && !saved;
+  // The buttons say which lock they act on: the card above may be scrolled away.
+  for (const el of document.querySelectorAll(".for-lock")) el.textContent = serial ? lockLabel(saved ?? { serial }) : "";
   if ($("using").hidden) return;
   $("useLock").textContent = serial ? lockLabel(saved ?? { serial }) : t("lockNotLinked");
   const signal = saved && canWatch ? (isSearching(saved.deviceId) ? t("listening") : signalText(saved.deviceId)) : null;
@@ -509,6 +511,7 @@ function renderLocks() {
       meta.className = "lock-meta";
       const st = l.lastState;
       const parts = [
+        hasKey(l.serial) ? keyLine(keys[l.serial]) : null,
         `${t("dSerial")}: ${l.serial}`,
         `${l.firmware} · ${t("protocolShort")} ${l.version}`,
         `${t("dName")}: “${l.btName || "—"}”`,
@@ -578,6 +581,7 @@ async function withLock(label, fn, { needCreds = true, admin = false, long = fal
     const sn = await lock.readSerial();
     log(`Serial number: ${sn.serial} (${sn.firmware}), communication version ${version}`);
     currentSerial = sn.serial;
+    answered.set(picked.device.id, Date.now());
     const info = { serial: sn.serial, firmware: sn.firmware, version, btName: picked.device.name ?? "", deviceId: picked.device.id ?? "" };
     rememberLock(info);
     const wanted = target;
@@ -740,11 +744,26 @@ function bars(rssi) {
   return el;
 }
 
-function signalText(deviceId) {
-  const seen = signals.get(deviceId) ?? (nearby.get(deviceId) && { rssi: nearby.get(deviceId).rssi, at: nearby.get(deviceId).seenAt });
-  if (!seen || Date.now() - seen.at > 60000) return t("notSeen");
-  return t("inRange", { n: seen.rssi });
+const FRESH_MS = 60000; // older signals don't say where the lock is now
+const answered = new Map(); // device id → when it last answered over a connection
+
+/** The latest signal, unless it's too old to mean anything. */
+function freshSignal(deviceId) {
+  const n = nearby.get(deviceId);
+  const seen = signals.get(deviceId) ?? (n && { rssi: n.rssi, at: n.seenAt });
+  return seen && Date.now() - seen.at <= FRESH_MS ? seen : null;
 }
+
+function signalText(deviceId) {
+  const seen = freshSignal(deviceId);
+  if (seen) return t("inRange", { n: seen.rssi });
+  const last = Math.max(signals.get(deviceId)?.at ?? 0, nearby.get(deviceId)?.seenAt ?? 0, answered.get(deviceId) ?? 0);
+  if (!last) return t("notSeen");
+  if (Date.now() - last <= FRESH_MS) return t("inRangeNow");
+  return t("lastHeard", { time: new Date(last).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) });
+}
+
+const keyLine = (key) => t("keyLine", { key: keyHolder(key), role: roleName(key.role) });
 
 const savedByDevice = (id) => locks.find((l) => l.deviceId && l.deviceId === id);
 
@@ -865,6 +884,7 @@ function watchSignal(dev) {
   dev.addEventListener("advertisementreceived", onEvent);
   let stop = null;
   let stopped = false;
+  let failed = false;
   watchers.set(dev.id, () => {
     stopped = true;
     dev.removeEventListener("advertisementreceived", onEvent);
@@ -877,11 +897,13 @@ function watchSignal(dev) {
     try {
       await dev.watchAdvertisements({ signal: stop.signal });
     } catch (err) {
-      log(`Can't follow the signal of ${dev.name ?? "a lock"}: ${describeError(err)}`);
+      if (!failed) log(`Can't follow the signal of ${dev.name ?? "a lock"}: ${describeError(err)}`);
+      failed = true;
       searchUntil.delete(dev.id);
       scheduleRender();
       return false;
     }
+    failed = false;
     if (!started) {
       started = true;
       log(`Watching advertisements of ${dev.name ?? "a lock"} (watching: ${dev.watchingAdvertisements ?? "?"})`);
@@ -893,7 +915,7 @@ function watchSignal(dev) {
     if (document.visibilityState === "visible" && Date.now() - (lastHeard.get(dev.id) ?? 0) > WATCH_CYCLE_MS) {
       stop?.abort();
       await new Promise((r) => setTimeout(r, 1000));
-      if (!(await start())) return;
+      await start(); // a failure here can pass (the lock was busy or connected): try again next cycle
     }
     setTimeout(check, WATCH_CYCLE_MS);
   };
@@ -929,7 +951,10 @@ function renderNearbySearch() {
 function renderNearby() {
   renderNearbySearch();
   if (naming) return; // keep the field and the keyboard; the list catches up afterwards
-  const items = [...nearby.values()].sort((a, b) => (b.rssi ?? -999) - (a.rssi ?? -999));
+  // A signal that's gone old isn't shown as if it were current.
+  const items = [...nearby.values()]
+    .map((n) => (freshSignal(n.deviceId) ? n : { ...n, rssi: null, stale: true }))
+    .sort((a, b) => (b.rssi ?? -999) - (a.rssi ?? -999));
   // Known locks are listed right away, before their first signal: the one in use first.
   const unheard = [...permitted.values()]
     .filter((d) => !nearby.has(d.id) && typeof d.watchAdvertisements === "function")
@@ -947,7 +972,7 @@ function renderNearby() {
       title.textContent = (saved && lockLabel({ ...saved, advertisedName: n.lockName ?? saved.advertisedName })) || n.lockName || `“${n.btName || "?"}”`;
       const sub = document.createElement("small");
       const parts = [
-        n.unheard ? (isSearching(n.deviceId) ? t("listening") : t("notSeen")) : null,
+        n.unheard && isSearching(n.deviceId) ? t("listening") : n.unheard || n.stale ? signalText(n.deviceId) : null,
         n.rssi != null ? `${n.rssi} dBm` : null,
         saved?.nickname && n.lockName && n.lockName !== saved.nickname ? t("entrName", { name: n.lockName }) : null,
         n.state ? t(`lockState.${n.state}`) || n.state : null,
@@ -956,6 +981,7 @@ function renderNearby() {
       ].filter(Boolean);
       sub.textContent = parts.join(" · ");
       left.append(title, sub);
+      if (hasKey(saved?.serial)) left.append(Object.assign(document.createElement("small"), { className: "key-line", textContent: keyLine(keys[saved.serial]) }));
       const badges = Object.assign(document.createElement("div"), { className: "badges" });
       if (index === 0 && n.rssi != null) badges.append(Object.assign(document.createElement("span"), { className: "badge", textContent: t("closest") }));
       const badge = keyBadge(saved);
@@ -1767,7 +1793,7 @@ if (!DEMO && window.isSecureContext && navigator.bluetooth?.getAvailability) {
 renderKey();
 renderLocks();
 initAdvanced();
-setInterval(renderUsing, 15000); // "in range" goes stale when the lock is no longer heard
+setInterval(() => (renderUsing(), scheduleRender()), 15000); // "in range" goes stale when the lock is no longer heard
 fillUserForm();
 fillSettingsSelects();
 fillOwnerForms();

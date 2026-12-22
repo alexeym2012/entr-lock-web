@@ -60,6 +60,8 @@
     }
     button:disabled { opacity: .5; cursor: progress; }
     .big { font-size: 20px; font-weight: 700; padding: 26px 10px; border-radius: var(--radius); }
+    .big small { display: block; font-size: 13px; font-weight: 500; opacity: .8; overflow-wrap: anywhere; }
+    .big small:empty { display: none; }
     #open { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
     #close { background: var(--ink); color: var(--bg); border-color: transparent; }
     .row { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -145,6 +147,7 @@
     .near-item { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
     .near-item .who { flex: 1; min-width: 0; display: grid; }
     .near-item .who small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+    .near-item .who .key-line { color: var(--ink); }
     .near-item .badges { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
     .near-item.can-switch { cursor: pointer; }
     .near-item .who b:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 6px; }
@@ -220,8 +223,8 @@
     </section>
 
     <section id="controls">
-      <button id="open" class="big" data-lock data-i18n="open"></button>
-      <button id="close" class="big" data-lock data-i18n="close"></button>
+      <button id="open" class="big" data-lock><span data-i18n="open"></span><small class="for-lock"></small></button>
+      <button id="close" class="big" data-lock><span data-i18n="close"></span><small class="for-lock"></small></button>
     </section>
 
     <div class="row">
@@ -456,6 +459,6 @@
 
 </aside>
 
-<script type="module" src="app.js?v=1.7.0"></script>
+<script type="module" src="app.js?v=1.8.0"></script>
 </body>
 </html>
