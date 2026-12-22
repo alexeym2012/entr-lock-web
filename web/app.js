@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=1.4.4";
-import { applyDocument, t } from "./i18n.js?v=1.4.4";
+} from "./entr.js?v=1.4.5";
+import { applyDocument, t } from "./i18n.js?v=1.4.5";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "1.4.4";
+const APP_VERSION = "1.4.5";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -462,7 +462,7 @@ $("refresh").onclick = () =>
     setMessage(t("statusUpdated"), "ok");
   });
 
-$("pick").onclick = () => {
+$("pick").onclick = $("findNew").onclick = () => {
   device = null;
   target = null;
   // With a key, a freshly picked lock gets its own message; without one, say what to do next.
@@ -722,6 +722,9 @@ function showNearbySection() {
   $("nearby").hidden = !(CAN_SCAN || canWatch);
   if (!CAN_SCAN) {
     $("scanBtn").hidden = true;
+    // Only remembered locks can appear here: say so, and offer the browser's own list for new ones.
+    $("nearby").querySelector("h2").textContent = t("nearbyTitleKnown");
+    $("noScan").hidden = false;
     $("nearbyEmpty").textContent = t("nearbyWatchOnly");
     $("nearbyEmpty").hidden = nearby.size > 0;
   }

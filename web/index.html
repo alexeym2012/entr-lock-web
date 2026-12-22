@@ -211,6 +211,10 @@
       <p class="hint" id="nearbyEmpty" data-i18n="nearbyHint"></p>
       <p class="hint" id="scanBroken" hidden><span data-i18n="scanUnsupported"></span> <button id="scanRetry" class="small" data-i18n="tryAgain"></button></p>
       <ul id="nearbyList"></ul>
+      <div id="noScan" hidden>
+        <p class="hint" data-i18n="noScanHint"></p>
+        <div class="row"><button id="findNew" data-lock data-i18n="findNew"></button></div>
+      </div>
     </section>
 
     <section class="card" id="lockDetails" hidden aria-live="polite">
@@ -421,6 +425,6 @@
 
 </aside>
 
-<script type="module" src="app.js?v=1.4.4"></script>
+<script type="module" src="app.js?v=1.4.5"></script>
 </body>
 </html>
