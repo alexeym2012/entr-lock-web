@@ -837,20 +837,13 @@ export class EntrSession {
 /** Lock setup states announced in advertisements. */
 export const LOCK_STATE = Object.freeze({ 0: "uninitialized", 1: "initialized", 2: "keys pending", 3: "fast keys pending", 4: "uncalibrated" });
 
-/** Is advanced Bluetooth available (scanning, remembered devices)? Needs Chrome's experimental web platform flag. */
 /** Which optional Web Bluetooth features this browser offers (each may exist without the others). */
 export function bluetoothFeatures() {
   const bt = navigator.bluetooth;
   return {
-    scan: Boolean(bt && typeof bt.requestLEScan === "function"),
     remembered: Boolean(bt && typeof bt.getDevices === "function"),
     watch: typeof globalThis.BluetoothDevice === "function" && typeof BluetoothDevice.prototype.watchAdvertisements === "function",
   };
-}
-
-export function advancedBluetooth() {
-  const bt = navigator.bluetooth;
-  return Boolean(bt && typeof bt.requestLEScan === "function" && typeof bt.getDevices === "function");
 }
 
 /** Decode the lock name from its advertisement: a character-set mark and 12 space-padded bytes. */
@@ -923,21 +916,6 @@ export function describeAdvertisement(event) {
   const mdShape = !md ? "none" : typeof md.get === "function" ? `Map(${[...(md.keys?.() ?? [])].join(",")})` : rawBytes(md) ? `${md.constructor?.name} [${toHex(rawBytes(md))}]` : `${md.constructor?.name ?? typeof md}(${Object.getOwnPropertyNames(md).join(",")})`;
   const data = manufacturerBytes(md, MANUFACTURER_ID);
   return `name=${JSON.stringify(event.name ?? null)}, device=${event.device ? "yes" : "no"}, manufacturerData=${mdShape}${data ? ` [${toHex(data)}]` : ""}, uuids=${(event.uuids ?? []).length}`;
-}
-
-/** Scan for ENTR locks nearby; calls onLock(info) for every advertisement. Returns a function that stops the scan. */
-export async function scanForLocks(onLock, { acceptAll = false } = {}) {
-  const options = acceptAll ? { acceptAllAdvertisements: true, keepRepeatedDevices: true } : { filters: chooserFilters(), keepRepeatedDevices: true };
-  const scan = await navigator.bluetooth.requestLEScan(options);
-  const handler = (event) => {
-    const info = readAdvertisement(event);
-    if (info) onLock(info);
-  };
-  navigator.bluetooth.addEventListener("advertisementreceived", handler);
-  return () => {
-    navigator.bluetooth.removeEventListener("advertisementreceived", handler);
-    if (scan.active) scan.stop();
-  };
 }
 
 // ---------- helpers for the UI ----------

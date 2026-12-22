@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
-  advancedBluetooth, bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=2.0.11";
-import { applyDocument, t } from "./i18n.js?v=2.0.11";
+  bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement,
+} from "./entr.js?v=2.0.12";
+import { applyDocument, t } from "./i18n.js?v=2.0.12";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "2.0.11";
+const APP_VERSION = "2.0.12";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -36,26 +36,21 @@ const locked = () => busy && !picking;
 let currentSerial = null; // serial of the lock in the current or last connection
 let target = null; // saved lock the user asked to connect to, checked after the Bluetooth dialog
 
-// Advanced Bluetooth (Chrome's experimental web platform flag): scanning, remembered devices, live signal.
-const ADVANCED = !DEMO && advancedBluetooth();
-const FEATURES = DEMO ? { scan: false, remembered: false, watch: false } : bluetoothFeatures();
-const CAN_SCAN = ADVANCED || FEATURES.scan; // scanning alone is enough for the nearby list
+// Optional Web Bluetooth features (Chrome: behind two flags): remembered devices and their live signal.
+const HAS_BLUETOOTH = !DEMO && "bluetooth" in navigator;
+const FEATURES = DEMO ? { remembered: false, watch: false } : bluetoothFeatures();
 // Some browsers (Bluefy) put watchAdvertisements on the device objects only; set once a remembered lock has it.
 let canWatch = FEATURES.watch;
-// Plain Chrome (Android too) neither scans nor remembers devices: list the saved locks there, without signals.
-const LIST_SAVED = !DEMO && "bluetooth" in navigator && !CAN_SCAN && !FEATURES.remembered;
 const CHROMIUM = Boolean(navigator.userAgentData?.brands?.some((b) => /Chrom|Edge/.test(b.brand)));
 const FLAG_URLS = [
   "chrome://flags/#enable-experimental-web-platform-features",
   "chrome://flags/#enable-web-bluetooth-new-permissions-backend",
 ];
 const permitted = new Map(); // Chrome device id → BluetoothDevice this site may use without the dialog
-const nearby = new Map(); // Chrome device id → latest advertisement info from a scan
+const nearby = new Map(); // Chrome device id → latest advertisement info of a remembered lock
 const signals = new Map(); // Chrome device id → { rssi, at } for remembered devices
 let preselected = null; // device to use for the next connection instead of opening Chrome's dialog
 let wantedDeviceId = null; // device tapped in the nearby list, checked against what's picked in Chrome's dialog
-let stopScan = null;
-const SCAN_BROKEN_KEY = "entr.scanUnsupported"; // set when this browser cancels scans instantly (Chrome on macOS)
 
 // Locks this browser has identified, newest first:
 // { serial, deviceId, btName, firmware, version, nickname, firstSeen, lastSeen, lastState, keyFits }
@@ -105,7 +100,7 @@ function setMessage(text, kind = "info") {
 
 /** No Bluetooth on this page at all: grey out the controls (without the "busy" hourglass). */
 function disableBluetoothControls() {
-  for (const b of document.querySelectorAll("button[data-lock], #scanBtn")) b.disabled = true;
+  for (const b of document.querySelectorAll("button[data-lock]")) b.disabled = true;
   document.body.classList.add("no-bluetooth");
 }
 
@@ -558,7 +553,7 @@ function renderDetails(d) {
 
 function renderLocks() {
   renderUsing();
-  if (LIST_SAVED) renderNearby();
+  if (HAS_BLUETOOTH && !canWatch) renderNearby(); // with live signals the list refreshes itself
   renderKeyLocks();
   const list = $("lockList");
   if (list.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return; // a nickname is being typed
@@ -587,7 +582,7 @@ function renderLocks() {
         `${t("dName")}: “${l.btName || "—"}”`,
         l.deviceId ? `${t("dDeviceId")}: ${l.deviceId}` : null,
         st ? `${st.locked ? t("locked") : t("unlocked")} · ${st.batteryPercentage != null ? `${st.batteryPercentage}%` : st.batteryState}` : null,
-        ADVANCED || canWatch ? signalText(l.deviceId) : null,
+        canWatch ? signalText(l.deviceId) : null,
         t("lastSeen", { time: new Date(l.lastSeen).toLocaleString() }),
       ].filter(Boolean);
       meta.replaceChildren(...parts.map((p) => Object.assign(document.createElement("div"), { textContent: p })));
@@ -821,7 +816,7 @@ $("refresh").onclick = () =>
     setMessage(t("statusUpdated"), "ok");
   });
 
-$("pick").onclick = $("findNew").onclick = () => {
+$("findNew").onclick = () => {
   device = null;
   target = null;
   // With a key, a freshly picked lock gets its own message; without one, say what to do next.
@@ -865,7 +860,7 @@ $("forget").onclick = () => {
 localStorage.removeItem("entr.lockName"); // setting from earlier versions
 
 
-// ---------- nearby locks and signal (advanced Bluetooth) ----------
+// ---------- known locks and their signal ----------
 
 function bars(rssi) {
   const level = rssi == null ? 0 : rssi > -60 ? 4 : rssi > -70 ? 3 : rssi > -80 ? 2 : 1;
@@ -988,7 +983,7 @@ function onAdvertisement(dev, e, source) {
     { knownLock: true },
   );
   if (info) {
-    // Remembered locks also feed the nearby list, which matters where scanning doesn't work (macOS, Bluefy).
+    // Remembered locks also feed the nearby list, which shows your own locks only.
     const prev = nearby.get(dev.id);
     nearby.set(dev.id, { ...prev, ...info, device: dev, lockName: info.lockName ?? prev?.lockName ?? null, state: info.state ?? prev?.state ?? null });
     const saved = savedByDevice(dev.id);
@@ -1091,11 +1086,10 @@ function renderNearby() {
     .filter((d) => !nearby.has(d.id) && typeof d.watchAdvertisements === "function")
     .map((d) => ({ deviceId: d.id, btName: d.name ?? "", lockName: null, state: null, rssi: null, unheard: true }));
   items.push(...unheard.sort((a, b) => isLockInUse(savedByDevice(b.deviceId)?.serial) - isLockInUse(savedByDevice(a.deviceId)?.serial)));
-  if (LIST_SAVED) {
-    const saved = [...locks].sort((a, b) => isLockInUse(b.serial) - isLockInUse(a.serial));
-    items.push(...saved.map((l) => ({ deviceId: l.deviceId, btName: "", lockName: null, state: null, rssi: null, saved: l })));
-  }
-  $("nearbyEmpty").hidden = LIST_SAVED || items.length > 0 || Boolean(stopScan) || (CAN_SCAN && localStorage.getItem(SCAN_BROKEN_KEY) === "1");
+  // Saved locks the browser doesn't remember (plain Chrome remembers none) are listed too, without a signal.
+  const others = DEMO ? [] : locks.filter((l) => !items.some((n) => n.deviceId === l.deviceId));
+  others.sort((a, b) => isLockInUse(b.serial) - isLockInUse(a.serial));
+  items.push(...others.map((l) => ({ deviceId: l.deviceId, btName: "", lockName: null, state: null, rssi: null, saved: l })));
   $("nearbyList").replaceChildren(
     ...items.map((n, index) => {
       const saved = n.saved ?? savedByDevice(n.deviceId);
@@ -1168,58 +1162,11 @@ function renderNearby() {
         forget.onclick = () => forgetLock({ serial: saved?.serial, deviceId: n.deviceId, name: title.textContent.replace(/[“”]/g, "") });
         actions.append(forget);
       }
-      if (!LIST_SAVED) li.append(bars(n.rssi));
+      if (DEMO || canWatch) li.append(bars(n.rssi));
       li.append(left, actions);
       return li;
     }),
   );
-}
-
-async function toggleScan() {
-  if (stopScan) {
-    stopScan();
-    stopScan = null;
-    $("scanBtn").textContent = t("scan");
-    renderNearby();
-    return;
-  }
-  // Chrome on some platforms (seen on macOS) never shows the scan permission prompt: say so instead of hanging.
-  const noPrompt = setTimeout(() => {
-    log("No answer to the scan request after 10 s", "error");
-    setMessage(t("scanNoPrompt"), "error");
-  }, 10000);
-  const acceptAll = new URLSearchParams(location.search).has("scanall"); // diagnostics: scan without filters
-  const startedAt = performance.now();
-  log(`Scan requested${acceptAll ? " (all advertisements)" : ""}`);
-  try {
-    stopScan = await scanForLocks((info) => {
-      const prev = nearby.get(info.deviceId);
-      nearby.set(info.deviceId, { ...prev, ...info, lockName: info.lockName ?? prev?.lockName ?? null, state: info.state ?? prev?.state ?? null });
-      if (!prev) log(`Found ${info.lockName ?? info.btName} (${info.rssi} dBm)`);
-      scheduleRender();
-    }, { acceptAll });
-    clearTimeout(noPrompt);
-    log(`Scan started after ${Math.round(performance.now() - startedAt)} ms`);
-    $("scanBtn").textContent = t("stopScan");
-    setMessage(t("scanning"));
-    renderNearby();
-    // Scanning costs battery on both sides: stop after half a minute.
-    setTimeout(() => stopScan && toggleScan(), 30000);
-  } catch (err) {
-    clearTimeout(noPrompt);
-    stopScan = null;
-    const elapsed = Math.round(performance.now() - startedAt);
-    log(`Scan failed after ${elapsed} ms: ${err.name} ${err.message}`, "error");
-    // Chrome on macOS cancels the scan instantly, before anyone could answer the prompt: scanning doesn't work there.
-    if (err.name === "InvalidStateError" && elapsed < 500) {
-      localStorage.setItem(SCAN_BROKEN_KEY, "1");
-      renderScanAvailability();
-      setMessage("");
-      return;
-    }
-    const declined = err.name === "NotAllowedError" || err.name === "InvalidStateError";
-    setMessage(declined ? t("scanDenied") : humanError(err), "error");
-  }
 }
 
 /** Replace a lock's title in the nearby list with a field for its nickname. Leaving the field saves it. */
@@ -1251,55 +1198,32 @@ function startNaming(saved, title) {
   input.focus();
 }
 
-/** The nearby list appears with scanning, or with live signal from remembered locks (Bluefy: no Scan button). */
+/** Your own locks, the same in every browser; new ones come from the browser's Bluetooth list. */
 function showNearbySection() {
-  if (DEMO) return;
-  $("nearby").hidden = !(CAN_SCAN || canWatch || loadingKnown || LIST_SAVED);
-  if (!CAN_SCAN) {
-    $("scanBtn").hidden = true;
-    // Only remembered locks can appear here: say so, and offer the browser's own list for new ones.
-    $("nearby").querySelector("h2").textContent = t(LIST_SAVED ? "knownLocks" : "nearbyTitleKnown");
-    $("noScan").hidden = false;
-    $("nearbyEmpty").textContent = t("nearbyWatchOnly");
-    $("nearbyEmpty").hidden = LIST_SAVED || loadingKnown || nearby.size > 0 || permitted.size > 0;
-  }
-  // "Find a new lock" in that section does the same as "Choose another lock".
-  $("pickRow").hidden = !$("nearby").hidden && !$("noScan").hidden;
-}
-
-function renderScanAvailability() {
-  const broken = !DEMO && localStorage.getItem(SCAN_BROKEN_KEY) === "1";
-  $("scanBtn").hidden = broken;
-  $("scanBroken").hidden = !broken;
-  if (broken) $("nearbyEmpty").hidden = true;
+  $("nearby").hidden = !DEMO && !HAS_BLUETOOTH;
+  $("nearby").querySelector("h2").textContent = t(DEMO || canWatch ? "nearbyTitleKnown" : "knownLocks");
 }
 
 async function initAdvanced() {
-  $("nearby").hidden = !CAN_SCAN && !DEMO;
   showNearbySection();
-  $("modeNote").hidden = DEMO || !window.isSecureContext || !("bluetooth" in navigator);
-  $("modeText").textContent = ADVANCED ? t("modeAdvanced") : CAN_SCAN ? t("modeScanOnly") : t("modeBasic");
-  $("flagRow").hidden = ADVANCED;
-  // The flag hint only helps in Chrome and Edge; other Web Bluetooth browsers (Bluefy) can't use it.
-  if (!ADVANCED && !CHROMIUM) {
-    $("modeNote").hidden = !CAN_SCAN;
-    $("flagRow").hidden = true;
-  }
-  $("locksHintText").textContent = ADVANCED ? t("locksHintAdvanced") : t("locksHint");
+  // Only Chrome and Edge have the flags; other Web Bluetooth browsers (Bluefy) can't use the hint.
+  $("modeNote").hidden = !HAS_BLUETOOTH || !window.isSecureContext || !CHROMIUM || FEATURES.remembered;
+  $("locksHintText").textContent = t("locksHint");
   $("flagList").replaceChildren(...FLAG_URLS.map(flagButton));
   if (DEMO) {
     for (const n of demoNearby()) nearby.set(n.deviceId, n);
     renderNearby();
     return;
   }
+  if (HAS_BLUETOOTH) renderNearby();
   log(`ENTR Lock ${APP_VERSION}`);
   if ("bluetooth" in navigator) {
     const yesNo = (v) => (v ? "yes" : "no");
-    log(`Browser Bluetooth features: scanning ${yesNo(FEATURES.scan)}, remembered devices ${yesNo(FEATURES.remembered)}, signal watch ${yesNo(FEATURES.watch)}`);
+    log(`Browser Bluetooth features: remembered devices ${yesNo(FEATURES.remembered)}, signal watch ${yesNo(FEATURES.watch)}`);
     log(`navigator.bluetooth offers: ${bluetoothMembers().join(", ") || "nothing"}`);
   }
   if (FEATURES.remembered) {
-    // Remembered devices connect without the Bluetooth dialog (works in Bluefy too, without scanning).
+    // Remembered devices connect without the Bluetooth dialog (works in Bluefy too).
     loadingKnown = locks.length > 0;
     showNearbySection();
     renderNearbySearch();
@@ -1312,21 +1236,11 @@ async function initAdvanced() {
     }
     log(`Remembered devices: ${permitted.size}`);
     readStatusOnOpen();
-    if (!ADVANCED) $("locksHintText").textContent = t("locksHintRemembered");
+    $("locksHintText").textContent = t(canWatch ? "locksHintAdvanced" : "locksHintRemembered");
     renderLocks();
   }
-  if (!CAN_SCAN) return;
-  renderScanAvailability();
-  if (!ADVANCED) return;
-  renderNearby();
-  renderLocks();
 }
 
-$("scanBtn").onclick = () => (DEMO ? setMessage(t("demoScan")) : toggleScan());
-$("scanRetry").onclick = () => {
-  localStorage.removeItem(SCAN_BROKEN_KEY);
-  renderScanAvailability();
-};
 /** Browsers don't let a site open chrome:// addresses, so a tap copies one for the address bar. */
 function flagButton(url) {
   const button = Object.assign(document.createElement("button"), { className: "flag" });
@@ -1854,7 +1768,6 @@ function demoNearby() {
   return [
     { deviceId: "demo-device-1", btName: "E", lockName: "Front door", state: "initialized", rssi: -48, seenAt: now },
     { deviceId: "demo-device-2", btName: "E", lockName: "Neighbour", state: "initialized", rssi: -71, seenAt: now },
-    { deviceId: "demo-device-3", btName: "E", lockName: "Garage", state: "keys pending", rssi: -88, seenAt: now },
   ];
 }
 

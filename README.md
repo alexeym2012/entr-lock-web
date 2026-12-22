@@ -80,7 +80,7 @@ lock's own protocol. Open it, tap **Unlock**, done. Everything runs in your brow
 | Android | Chrome, Edge, Samsung Internet | ✅ |
 | macOS, Windows, ChromeOS | Chrome, Edge | ✅ |
 | Linux | Chrome | ⚠️ may need `chrome://flags/#enable-experimental-web-platform-features` |
-| iPhone, iPad | [Bluefy](https://apps.apple.com/app/bluefy-web-ble-browser/id1492822055) (free) | ✅ remembers your lock (no Bluetooth list after the first time); no nearby scan or live signal |
+| iPhone, iPad | [Bluefy](https://apps.apple.com/app/bluefy-web-ble-browser/id1492822055) (free) | ✅ remembers your lock (no Bluetooth list after the first time) and shows its live signal |
 | iPhone, iPad | Safari and other browsers | ❌ Apple doesn't support Web Bluetooth |
 | Any | Firefox | ❌ no Web Bluetooth |
 
@@ -125,14 +125,13 @@ chrome://flags/#enable-experimental-web-platform-features
 chrome://flags/#enable-web-bluetooth-new-permissions-backend
 ```
 
-With them, **Nearby locks** lists locks with the names set in the ENTR app and their live signal, and
+With them, your locks show their live signal and the names set in the ENTR app, and
 locks you've connected to once connect with one tap, without Chrome's Bluetooth dialog. The app
 detects each feature by itself (the version and the features it found are listed in the page's Log);
 without them it works as usual. Bluefy on iPhone remembers locks out of the box.
 
-On macOS, Chrome currently cancels scans for new devices immediately, so there the list shows the
-locks you have connected to before (still with names and live signal). New locks are added once
-through Chrome's dialog.
+The list shows only your own locks, in every browser. Add another one with **Find a new lock**, through
+the browser's Bluetooth dialog.
 
 ## How it works
 

@@ -54,7 +54,6 @@
     .status .when-row { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .status .when-row span { text-transform: none; letter-spacing: 0; }
     #refresh { width: 40px; height: 40px; padding: 0; font-size: 20px; line-height: 1; border-radius: 12px; flex: 0 0 auto; }
-    #pickRow[hidden] { display: none; }
     #controls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     #controls.disabled { opacity: .45; pointer-events: none; }
     button {
@@ -143,9 +142,8 @@
     select { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
     .code-box { display: flex; align-items: center; gap: 12px; background: var(--card); border: 2px dashed var(--accent); border-radius: 14px; padding: 12px 14px; }
     .code-box code { flex: 1; font-size: 28px; letter-spacing: .15em; font-weight: 700; }
-    #nearby h2 { font-size: 16px; margin: 0; }
-    .nearby-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
-    .nearby-head button { flex: 0 0 auto; }
+    #nearby h2 { font-size: 16px; margin: 0 0 10px; }
+    #noScan .row { margin-top: 10px; }
     #nearbyList { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
     .near-item { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
     .near-item .who { flex: 1; min-width: 0; display: grid; }
@@ -239,23 +237,14 @@
       <button id="close" class="big" data-lock><span data-i18n="close"></span><small class="for-lock"></small></button>
     </section>
 
-    <div class="row real-only" id="pickRow">
-      <button id="pick" data-lock data-i18n="pick"></button>
-    </div>
-
     <section class="card" id="nearby" hidden>
-      <div class="nearby-head">
-        <h2 data-i18n="nearbyTitle"></h2>
-        <button id="scanBtn" data-i18n="scan"></button>
-      </div>
+      <h2></h2>
       <div id="nearbySearch" hidden>
         <p class="hint" id="nearbySearchText" role="status"></p>
         <div class="progress" role="progressbar" aria-labelledby="nearbySearchText"></div>
       </div>
-      <p class="hint" id="nearbyEmpty" data-i18n="nearbyHint"></p>
-      <p class="hint" id="scanBroken" hidden><span data-i18n="scanUnsupported"></span> <button id="scanRetry" class="small" data-i18n="tryAgain"></button></p>
       <ul id="nearbyList"></ul>
-      <div id="noScan" hidden>
+      <div class="real-only" id="noScan">
         <p class="hint" data-i18n="noScanHint"></p>
         <div class="row"><button id="findNew" data-lock data-i18n="findNew"></button></div>
       </div>
@@ -274,7 +263,7 @@
     </details>
 
     <div id="modeNote" class="hint" hidden>
-      <span id="modeText"></span>
+      <span data-i18n="modeBasic"></span>
       <div id="flagRow">
         <ol><li data-i18n="flagStep1"></li><li data-i18n="flagStep2"></li><li data-i18n="flagStep3"></li></ol>
         <div id="flagList"></div>
@@ -481,6 +470,6 @@
 
 </aside>
 
-<script type="module" src="app.js?v=2.0.11"></script>
+<script type="module" src="app.js?v=2.0.12"></script>
 </body>
 </html>
