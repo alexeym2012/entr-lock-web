@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=2.0.9";
-import { applyDocument, t } from "./i18n.js?v=2.0.9";
+} from "./entr.js?v=2.0.10";
+import { applyDocument, t } from "./i18n.js?v=2.0.10";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "2.0.9";
+const APP_VERSION = "2.0.10";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -42,6 +42,8 @@ const FEATURES = DEMO ? { scan: false, remembered: false, watch: false } : bluet
 const CAN_SCAN = ADVANCED || FEATURES.scan; // scanning alone is enough for the nearby list
 // Some browsers (Bluefy) put watchAdvertisements on the device objects only; set once a remembered lock has it.
 let canWatch = FEATURES.watch;
+// Plain Chrome (Android too) neither scans nor remembers devices: list the saved locks there, without signals.
+const LIST_SAVED = !DEMO && "bluetooth" in navigator && !CAN_SCAN && !FEATURES.remembered;
 const CHROMIUM = Boolean(navigator.userAgentData?.brands?.some((b) => /Chrom|Edge/.test(b.brand)));
 const FLAG_URLS = [
   "chrome://flags/#enable-experimental-web-platform-features",
@@ -556,6 +558,7 @@ function renderDetails(d) {
 
 function renderLocks() {
   renderUsing();
+  if (LIST_SAVED) renderNearby();
   renderKeyLocks();
   const list = $("lockList");
   if (list.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return; // a nickname is being typed
@@ -1088,10 +1091,14 @@ function renderNearby() {
     .filter((d) => !nearby.has(d.id) && typeof d.watchAdvertisements === "function")
     .map((d) => ({ deviceId: d.id, btName: d.name ?? "", lockName: null, state: null, rssi: null, unheard: true }));
   items.push(...unheard.sort((a, b) => isLockInUse(savedByDevice(b.deviceId)?.serial) - isLockInUse(savedByDevice(a.deviceId)?.serial)));
-  $("nearbyEmpty").hidden = items.length > 0 || Boolean(stopScan) || (CAN_SCAN && localStorage.getItem(SCAN_BROKEN_KEY) === "1");
+  if (LIST_SAVED) {
+    const saved = [...locks].sort((a, b) => isLockInUse(b.serial) - isLockInUse(a.serial));
+    items.push(...saved.map((l) => ({ deviceId: l.deviceId, btName: "", lockName: null, state: null, rssi: null, saved: l })));
+  }
+  $("nearbyEmpty").hidden = LIST_SAVED || items.length > 0 || Boolean(stopScan) || (CAN_SCAN && localStorage.getItem(SCAN_BROKEN_KEY) === "1");
   $("nearbyList").replaceChildren(
     ...items.map((n, index) => {
-      const saved = savedByDevice(n.deviceId);
+      const saved = n.saved ?? savedByDevice(n.deviceId);
       const li = Object.assign(document.createElement("li"), { className: n.unheard ? "near-item unheard" : "near-item" });
       if (isLockInUse(saved?.serial)) li.classList.add("current");
       const left = Object.assign(document.createElement("div"), { className: "who" });
@@ -1161,7 +1168,8 @@ function renderNearby() {
         forget.onclick = () => forgetLock({ serial: saved?.serial, deviceId: n.deviceId, name: title.textContent.replace(/[“”]/g, "") });
         actions.append(forget);
       }
-      li.append(bars(n.rssi), left, actions);
+      if (!LIST_SAVED) li.append(bars(n.rssi));
+      li.append(left, actions);
       return li;
     }),
   );
@@ -1246,14 +1254,14 @@ function startNaming(saved, title) {
 /** The nearby list appears with scanning, or with live signal from remembered locks (Bluefy: no Scan button). */
 function showNearbySection() {
   if (DEMO) return;
-  $("nearby").hidden = !(CAN_SCAN || canWatch || loadingKnown);
+  $("nearby").hidden = !(CAN_SCAN || canWatch || loadingKnown || LIST_SAVED);
   if (!CAN_SCAN) {
     $("scanBtn").hidden = true;
     // Only remembered locks can appear here: say so, and offer the browser's own list for new ones.
-    $("nearby").querySelector("h2").textContent = t("nearbyTitleKnown");
+    $("nearby").querySelector("h2").textContent = t(LIST_SAVED ? "knownLocks" : "nearbyTitleKnown");
     $("noScan").hidden = false;
     $("nearbyEmpty").textContent = t("nearbyWatchOnly");
-    $("nearbyEmpty").hidden = loadingKnown || nearby.size > 0 || permitted.size > 0;
+    $("nearbyEmpty").hidden = LIST_SAVED || loadingKnown || nearby.size > 0 || permitted.size > 0;
   }
   // "Find a new lock" in that section does the same as "Choose another lock".
   $("pickRow").hidden = !$("nearby").hidden && !$("noScan").hidden;

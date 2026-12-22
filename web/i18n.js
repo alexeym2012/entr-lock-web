@@ -175,7 +175,7 @@ const STRINGS = {
     changeMasterConfirm: "Change the lock's master password? The ENTR app will need the new password too.",
     masterChanged: "Master password changed. Keep it somewhere safe.",
     nearbyTitle: "Nearby locks",
-    nearbyTitleKnown: "Known locks nearby",
+    nearbyTitleKnown: "Known locks nearby", knownLocks: "Known locks",
     noScanHint: "This browser can't scan for new locks. To add one, tap “Find a new lock” and pick it from the Bluetooth list.",
     findNew: "Find a new lock",
     scan: "Scan",
