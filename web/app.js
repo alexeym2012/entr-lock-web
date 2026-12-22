@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=2.0.3";
-import { applyDocument, t } from "./i18n.js?v=2.0.3";
+} from "./entr.js?v=2.0.4";
+import { applyDocument, t } from "./i18n.js?v=2.0.4";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "2.0.3";
+const APP_VERSION = "2.0.4";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -847,20 +847,22 @@ async function connectDoor(d) {
   const begun = performance.now();
   let connected = false;
   const open = async (full) => {
+    let refused = 0;
     for (const from = performance.now(); ; ) {
       const tried = performance.now();
       d.session = new EntrSession(d.dev, log);
       try {
         await d.session.connect();
+        if (refused) log(`Connected after ${refused} refused attempts, ${Math.round(tried - from)} ms`);
         break;
       } catch (err) {
         // Some browsers refuse at once until they've noticed the lock: keep asking instead of waiting for a signal.
         const now = performance.now();
         if (d.ended || now - tried > QUICK_FAILURE_MS || now - from > KEEP_ASKING_MS) throw err;
-        log(`Not connected yet (${describeError(err)}); asking again`);
+        if (!refused++) log(`Not connected yet (${describeError(err)}); asking again`);
         d.session.abort();
         await new Promise((resolve) => {
-          const timer = setTimeout(resolve, 300);
+          const timer = setTimeout(resolve, 100);
           d.wake = () => (clearTimeout(timer), resolve());
         });
         d.wake = null;
