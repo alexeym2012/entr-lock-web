@@ -47,6 +47,10 @@
     .status div b { font-size: 18px; }
     .status b[data-state="ok"] { color: var(--ok); }
     .status b[data-state="warn"] { color: var(--warn); }
+    .status .using { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+    .status .using[hidden] { display: none; }
+    .status .using > div { min-width: 0; overflow-wrap: anywhere; }
+    .status .using small { display: block; white-space: pre-line; font-size: 12px; color: var(--muted); }
     #stWhen { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
     #controls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     #controls.disabled { opacity: .45; pointer-events: none; }
@@ -186,6 +190,10 @@
 
   <div id="viewHome" class="view">
     <section class="card status" aria-live="polite">
+      <div class="using" id="using" hidden>
+        <div><span data-i18n="usingLock"></span><b id="useLock"></b><small id="useLockSub"></small></div>
+        <div><span data-i18n="usingKey"></span><b id="useKey"></b><small id="useKeySub"></small></div>
+      </div>
       <div><span data-i18n="lock"></span><b id="stLock">—</b></div>
       <div><span data-i18n="door"></span><b id="stDoor">—</b></div>
       <div><span data-i18n="battery"></span><b id="stBattery">—</b></div>
@@ -425,6 +433,6 @@
 
 </aside>
 
-<script type="module" src="app.js?v=1.4.5"></script>
+<script type="module" src="app.js?v=1.5.0"></script>
 </body>
 </html>

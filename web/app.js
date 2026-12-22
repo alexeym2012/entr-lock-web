@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=1.4.5";
-import { applyDocument, t } from "./i18n.js?v=1.4.5";
+} from "./entr.js?v=1.5.0";
+import { applyDocument, t } from "./i18n.js?v=1.5.0";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "1.4.5";
+const APP_VERSION = "1.5.0";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -106,7 +106,26 @@ function saveCreds() {
   renderKey();
 }
 
+/** The lock that Unlock and Lock act on: the one the saved key belongs to. */
+const isLockInUse = (serial) => Boolean(serial && creds?.serial === serial);
+
+/** Top of the home page: which lock the buttons control, and with which key. */
+function renderUsing() {
+  $("using").hidden = !creds;
+  if (!creds) return;
+  const { serial, role } = creds;
+  const saved = findLock(serial);
+  $("useLock").textContent = serial ? lockLabel(saved ?? { serial }) : t("lockNotLinked");
+  const signal = saved && canWatch ? signalText(saved.deviceId) : null;
+  $("useLockSub").textContent = serial ? [serial, signal].filter(Boolean).join("\n") : t("lockNotLinkedHint");
+  $("useKey").textContent = keyHolder(creds) || "—";
+  const can = t(`roleCan.${role}`);
+  $("useKeySub").textContent = can === `roleCan.${role}` ? roleName(role) : can;
+}
+
 function renderKey() {
+  renderUsing();
+  if (nearby.size) renderNearby(); // the "in use" mark follows the key
   const has = Boolean(creds);
   $("keyInfo").innerHTML = has
     ? t("keyInfo", { name: escapeHtml(keyHolder(creds)), role: escapeHtml(roleName(creds.role)) }) +
@@ -270,6 +289,7 @@ function renderDetails(d) {
 }
 
 function renderLocks() {
+  renderUsing();
   const list = $("lockList");
   $("locksEmpty").hidden = locks.length > 0;
   list.replaceChildren(
@@ -283,10 +303,11 @@ function renderLocks() {
       const title = document.createElement("b");
       title.textContent = lockLabel(l);
       head.append(title);
-      if (creds?.serial === l.serial || l.keyFits) {
+      const inUse = isLockInUse(l.serial);
+      if (inUse || l.keyFits) {
         const badge = document.createElement("span");
         badge.className = "badge";
-        badge.textContent = t("yourKey");
+        badge.textContent = inUse ? t("inUse") : t("yourKey");
         head.append(badge);
       }
 
@@ -324,7 +345,7 @@ function renderLocks() {
         locks = locks.filter((x) => x.serial !== l.serial);
         saveLocks();
       };
-      row.append(name, connect, forget);
+      row.append(name, ...(inUse ? [] : [connect]), forget); // Unlock and Lock already go to the lock in use
       li.append(head, meta, row);
       return li;
     }),
@@ -388,7 +409,7 @@ async function withLock(label, fn, { needCreds = true, admin = false, long = fal
       }
       if (needCreds) {
         if (!ok) device = null; // not usable with this key: offer the dialog again next time
-        if (!pickedOther) setMessage(ok ? t("lockPicked") : t("lockPickedNoKey"), ok ? "ok" : "error");
+        if (!pickedOther) setMessage(ok ? t("lockPicked", { name: lockLabel(findLock(sn.serial)) }) : t("lockPickedNoKey"), ok ? "ok" : "error");
         return;
       }
     }
@@ -650,7 +671,8 @@ function renderNearby() {
       left.append(title, sub);
       const badges = Object.assign(document.createElement("div"), { className: "badges" });
       if (index === 0 && n.rssi != null) badges.append(Object.assign(document.createElement("span"), { className: "badge", textContent: t("closest") }));
-      if (saved && (saved.keyFits || creds?.serial === saved.serial)) badges.append(Object.assign(document.createElement("span"), { className: "badge", textContent: t("yourKey") }));
+      const inUse = isLockInUse(saved?.serial);
+      if (inUse || saved?.keyFits) badges.append(Object.assign(document.createElement("span"), { className: "badge", textContent: inUse ? t("inUse") : t("yourKey") }));
       const connect = Object.assign(document.createElement("button"), { textContent: t("connect") });
       connect.dataset.lock = "";
       connect.disabled = busy || document.body.classList.contains("no-bluetooth");
@@ -663,7 +685,7 @@ function renderNearby() {
       };
       // Badges sit under the name so a phone-width row keeps room for the name and the Connect button.
       if (badges.childElementCount) left.append(badges);
-      li.append(bars(n.rssi), left, connect);
+      li.append(bars(n.rssi), left, ...(inUse ? [] : [connect])); // Unlock and Lock already go to the lock in use
       return li;
     }),
   );
@@ -1375,6 +1397,7 @@ if (!DEMO && window.isSecureContext && navigator.bluetooth?.getAvailability) {
 renderKey();
 renderLocks();
 initAdvanced();
+setInterval(renderUsing, 15000); // "in range" goes stale when the lock is no longer heard
 fillUserForm();
 fillSettingsSelects();
 fillOwnerForms();
