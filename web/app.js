@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=2.0.4";
-import { applyDocument, t } from "./i18n.js?v=2.0.4";
+} from "./entr.js?v=2.0.5";
+import { applyDocument, t } from "./i18n.js?v=2.0.5";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "2.0.4";
+const APP_VERSION = "2.0.5";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -721,6 +721,8 @@ const HOLD_MS = 12000; // how long to stay connected waiting for a tap; the lock
 const MOTOR_MS = 1500; // the motor's running time, before the new state can be read
 const QUICK_FAILURE_MS = 3000;
 const KEEP_ASKING_MS = 15000;
+const RETRY_GAP_MS = 300; // least time between two attempts
+const RETRY_QUIET_MS = 1000; // while the lock's signal isn't heard
 const BUSY = 23; // the lock's answer while its motor is still running
 const MAX_ADVANCE_TRIES = 3; // connections started by the page itself, per visit
 const FULL_START_KEY = "entr.fullStart"; // set if a lock turns out to need version and serial number read first
@@ -848,24 +850,36 @@ async function connectDoor(d) {
   let connected = false;
   const open = async (full) => {
     let refused = 0;
+    let reason = "";
     for (const from = performance.now(); ; ) {
       const tried = performance.now();
       d.session = new EntrSession(d.dev, log);
       try {
         await d.session.connect();
-        if (refused) log(`Connected after ${refused} refused attempts, ${Math.round(tried - from)} ms`);
+        if (refused) {
+          const heard = firstHeard.get(d.dev.id);
+          log(`Connected after ${refused} refused attempts, ${Math.round(tried - from)} ms (${reason}); the lock's signal was first heard ${heard ? `${heard} ms after the page opened` : "never"}`);
+        }
         break;
       } catch (err) {
         // Some browsers refuse at once until they've noticed the lock: keep asking instead of waiting for a signal.
         const now = performance.now();
         if (d.ended || now - tried > QUICK_FAILURE_MS || now - from > KEEP_ASKING_MS) throw err;
         if (!refused++) log(`Not connected yet (${describeError(err)}); asking again`);
-        d.session.abort();
+        reason = describeError(err);
+        d.session.disconnect(); // only tidies up: there's no connection to drop, and dropping one may disturb the browser
+        // The next attempt has the best chance right after the lock's signal is heard. Asking too often doesn't help:
+        // with 0.1 s between attempts Bluefy once refused for 13 s.
         await new Promise((resolve) => {
-          const timer = setTimeout(resolve, 100);
-          d.wake = () => (clearTimeout(timer), resolve());
+          const go = () => (clearTimeout(timer), resolve());
+          let timer = setTimeout(go, refused === 1 ? RETRY_GAP_MS : RETRY_QUIET_MS);
+          d.wake = go;
+          d.heard = () => {
+            clearTimeout(timer);
+            timer = setTimeout(go, Math.max(0, RETRY_GAP_MS - (performance.now() - tried)));
+          };
         });
-        d.wake = null;
+        d.wake = d.heard = null;
         if (d.ended) return null;
       }
     }
@@ -1030,6 +1044,7 @@ function bars(rssi) {
 }
 
 const FRESH_MS = 60000; // older signals don't say where the lock is now
+const firstHeard = new Map(); // device id → ms after the page opened
 const answered = new Map(); // device id → when it last answered over a connection
 
 /** The latest signal, unless it's too old to mean anything. */
@@ -1139,6 +1154,8 @@ function onAdvertisement(dev, e, source) {
     log(`Advertisement ${shapes.size} from ${lockLabel(savedByDevice(dev.id) ?? { nickname: dev.name })} (via ${source}, ${e.rssi ?? "?"} dBm): ${shape}`);
   }
   lastHeard.set(dev.id, Date.now());
+  if (!firstHeard.has(dev.id)) firstHeard.set(dev.id, Math.round(performance.now()));
+  if (door?.dev.id === dev.id) door.heard?.();
   signals.set(dev.id, { rssi: e.rssi, at: Date.now() });
   // The event comes from a remembered lock, so it is one even if the browser leaves out its name or device.
   const info = readAdvertisement(
