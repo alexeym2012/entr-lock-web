@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ru" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Замок ENTR (Mul-T-Lock) без приложения, из браузера</title>
+  <meta name="description" content="Как открывать, запирать и настраивать умный замок Mul-T-Lock ENTR с Android, iPhone или компьютера без официального приложения ENTR: какие замки и телефоны подходят, как подключить, частые вопросы.">
+  <link rel="canonical" href="https://alexeym2012.github.io/entr-lock-web/help-ru.html">
+  <link rel="alternate" hreflang="en" href="https://alexeym2012.github.io/entr-lock-web/help.html">
+  <link rel="alternate" hreflang="ru" href="https://alexeym2012.github.io/entr-lock-web/help-ru.html">
+  <link rel="alternate" hreflang="he" href="https://alexeym2012.github.io/entr-lock-web/help-he.html">
+  <link rel="alternate" hreflang="x-default" href="https://alexeym2012.github.io/entr-lock-web/help.html">
+  <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#16150f" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Управление умным замком ENTR из браузера">
+  <meta property="og:description" content="Какие замки и телефоны подходят, как подключить замок и ответы на частые вопросы. ENTR Lock – бесплатная замена приложению ENTR с открытым кодом.">
+  <meta property="og:url" content="https://alexeym2012.github.io/entr-lock-web/help-ru.html">
+  <meta property="og:image" content="https://alexeym2012.github.io/entr-lock-web/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="stylesheet" href="help.css">
+</head>
+<body>
+<main>
+  <div class="top">
+  <a class="brand" href="./?lang=ru"><img src="icon.svg" alt="" width="44" height="44"> ENTR Lock</a>
+    <nav class="langs"><a href="help.html" lang="en" hreflang="en">English</a><a href="help-ru.html" lang="ru" hreflang="ru" aria-current="page">Русский</a><a href="help-he.html" lang="he" hreflang="he">עברית</a></nav>
+  </div>
+
+  <h1>Управление умным замком ENTR из браузера</h1>
+  <p>ENTR Lock – бесплатная замена официальному приложению ENTR с открытым исходным кодом. Это веб-страница, которая по Bluetooth
+    открывает, запирает и настраивает умный замок Mul-T-Lock ENTR. Ничего не нужно устанавливать из магазина приложений, нет ни регистрации, ни облака.</p>
+  <div class="go"><a href="./?lang=ru">Открыть приложение</a><a href="./?demo&amp;lang=ru">Попробовать демо без замка</a></div>
+
+  <h2>Что можно делать</h2>
+  <ul>
+    <li>Открывать и запирать дверь, видеть, заперт ли замок и закрыта ли дверь, заряд батареи и автозапирание.</li>
+    <li>Добавить ключ по коду активации, настроить новый замок или восстановить доступ владельца по мастер-паролю.</li>
+    <li>Приглашать, отключать и удалять пользователей, добавлять пульты.</li>
+    <li>Менять звук, автозапирание, название замка и мастер-пароль, калибровать или сбрасывать замок.</li>
+    <li>Пользоваться на русском, английском или иврите: язык выбирается в меню <b>☰</b>.</li>
+  </ul>
+
+  <h2>Какие замки подходят</h2>
+  <p><b>Mul-T-Lock ENTR EURO</b> проверен на настоящем замке: открывание, запирание, состояние и коды активации.</p>
+  <p><b>Yale ENTR, TESA ENTR, Vachette ENTR</b> и другие версии ENTR, скорее всего, тоже работают, но пока этого никто не подтвердил.
+    Если у вас такой замок, <a href="https://github.com/alexeym2012/entr-lock-web/issues/new?template=lock-report.yml">расскажите, что получилось</a>.</p>
+  <p>Управление пользователями, первая настройка, параметры, калибровка и сброс проверены на имитации замка, а не на каждой настоящей модели.</p>
+
+  <h2>Какие телефоны и компьютеры подходят</h2>
+  <div class="table"><table>
+    <thead><tr><th>Устройство</th><th>Браузер</th></tr></thead>
+    <tbody>
+      <tr><td>Android</td><td>Chrome, Edge или Samsung Internet</td></tr>
+      <tr><td>iPhone, iPad</td><td><a href="https://apps.apple.com/app/bluefy-web-ble-browser/id1492822055">Bluefy</a>, бесплатный браузер. Safari и Chrome на iPhone не дают веб-страницам доступ к Bluetooth.</td></tr>
+      <tr><td>Windows, macOS, ChromeOS</td><td>Chrome или Edge</td></tr>
+      <tr><td>Linux</td><td>Chrome, возможно, с включённой экспериментальной настройкой</td></tr>
+    </tbody>
+  </table></div>
+  <p>Firefox не поддерживает Bluetooth на веб-страницах.</p>
+
+  <h2>Как подключить замок</h2>
+  <ol>
+    <li>Подойдите к двери и <a href="./?lang=ru">откройте приложение</a> в одном из браузеров выше.</li>
+    <li>Откройте <b>☰ → Ключи</b> и добавьте ключ. Проще всего так: владелец замка добавляет пользователя в официальном приложении ENTR
+      и получает код активации из 6 символов. Введите его и нажмите <b>Активировать код</b>.</li>
+    <li>Выберите замок в списке Bluetooth браузера. Замки ENTR называются там <b>«E»</b> или <b>«entr»</b>.</li>
+    <li>Нажмите <b>Открыть</b> или <b>Запереть</b>.</li>
+  </ol>
+
+  <h2>Частые вопросы</h2>
+  <h3>Можно ли открыть замок ENTR без официального приложения?</h3>
+  <p>Да. Нужен ключ от замка: код активации от владельца или мастер-пароль. Замок, к которому у вас нет ключа, ENTR Lock открыть не может.</p>
+  <h3>Официальное приложение ENTR продолжит работать?</h3>
+  <p>Да, если вы добавили ключ по коду активации: владельцем останется приложение. Если нажать <b>Восстановить доступ владельца</b>, прежнее устройство-владелец потеряет права владельца.</p>
+  <h3>Приложение ENTR не находит замок. Это поможет?</h3>
+  <p>Возможно: ENTR Lock подключается сам, без приложения. Но Bluetooth должен быть включён, замок заряжен, а вы – рядом с дверью.
+    Сначала закройте приложение ENTR на телефонах поблизости: один из них может быть подключён к замку.</p>
+  <h3>Можно ли открыть дверь удалённо, через интернет?</h3>
+  <p>Нет. У замка есть только Bluetooth, поэтому нужно быть рядом с дверью.</p>
+  <h3>Работает ли это с Home Assistant?</h3>
+  <p>Нет. ENTR Lock – это веб-страница, которую вы открываете сами, а не интеграция для умного дома.</p>
+  <h3>Где хранятся мои ключи?</h3>
+  <p>Только в вашем браузере, в незашифрованном виде. Любой, кто может пользоваться этим браузером, может открыть вашу дверь, поэтому защитите устройство.
+    Если очистить данные сайта, ключи удалятся. У страницы нет сервера, и ключи она никуда не отправляет.</p>
+  <h3>Можно ли обновить прошивку замка?</h3>
+  <p>Нет. Для этого нужно официальное приложение.</p>
+
+  <footer>
+    <p><a href="https://github.com/alexeym2012/entr-lock-web">Исходный код на GitHub</a> · Вопросы: <a href="mailto:alexeym.bpsys@gmail.com?subject=ENTR%20Lock">alexeym.bpsys@gmail.com</a></p>
+    <p>ENTR, Mul-T-Lock, Yale, TESA, Vachette и ASSA ABLOY – товарные знаки их владельцев. Это независимый проект, не связанный с ASSA ABLOY и её марками.</p>
+  </footer>
+</main>
+</body>
+</html>

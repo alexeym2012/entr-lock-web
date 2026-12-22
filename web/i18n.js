@@ -242,7 +242,6 @@ const STRINGS = {
     resetting: "Resetting the lock",
     resetDone: "The lock was reset to factory settings. Set it up again in Menu → Keys.",
     contact: "Questions or suggestions? Write to me:",
-    help: "Help and supported locks",
     footer: "Open source on GitHub · not affiliated with ASSA ABLOY, Mul-T-Lock, Yale or TESA",
   },
 
@@ -500,7 +499,6 @@ const STRINGS = {
     resetting: "Сбрасываю замок",
     resetDone: "Замок сброшен к заводским настройкам. Настройте его заново: Меню → Ключи.",
     contact: "Вопросы или предложения? Напишите мне:",
-    help: "Справка (на английском)",
     footer: "Открытый код на GitHub · не связано с ASSA ABLOY, Mul-T-Lock, Yale и TESA",
   },
 
@@ -758,7 +756,6 @@ const STRINGS = {
     resetting: "מאפס את המנעול",
     resetDone: "המנעול אופס להגדרות היצרן. יש להגדיר אותו מחדש: תפריט ← מפתחות.",
     contact: "שאלות או הצעות? אפשר לכתוב לי:",
-    help: "עזרה (באנגלית)",
     footer: "קוד פתוח ב-GitHub · ללא קשר ל-\u2066ASSA ABLOY, Mul-T-Lock, Yale, TESA\u2069",
   },
 };

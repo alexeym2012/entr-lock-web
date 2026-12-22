@@ -1,5 +1,25 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url><loc>https://alexeym2012.github.io/entr-lock-web/</loc></url>
-  <url><loc>https://alexeym2012.github.io/entr-lock-web/help.html</loc></url>
+  <url>
+    <loc>https://alexeym2012.github.io/entr-lock-web/help.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://alexeym2012.github.io/entr-lock-web/help.html"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://alexeym2012.github.io/entr-lock-web/help-ru.html"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://alexeym2012.github.io/entr-lock-web/help-he.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://alexeym2012.github.io/entr-lock-web/help.html"/>
+  </url>
+  <url>
+    <loc>https://alexeym2012.github.io/entr-lock-web/help-ru.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://alexeym2012.github.io/entr-lock-web/help.html"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://alexeym2012.github.io/entr-lock-web/help-ru.html"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://alexeym2012.github.io/entr-lock-web/help-he.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://alexeym2012.github.io/entr-lock-web/help.html"/>
+  </url>
+  <url>
+    <loc>https://alexeym2012.github.io/entr-lock-web/help-he.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://alexeym2012.github.io/entr-lock-web/help.html"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://alexeym2012.github.io/entr-lock-web/help-ru.html"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://alexeym2012.github.io/entr-lock-web/help-he.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://alexeym2012.github.io/entr-lock-web/help.html"/>
+  </url>
 </urlset>

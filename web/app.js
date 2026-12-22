@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement,
-} from "./entr.js?v=1.0.4";
-import { LANGUAGES, applyDocument, lang, ltr, saveLanguage, t, translateError } from "./i18n.js?v=1.0.4";
+} from "./entr.js?v=1.0.5";
+import { LANGUAGES, applyDocument, lang, ltr, saveLanguage, t, translateError } from "./i18n.js?v=1.0.5";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "1.0.4";
+const APP_VERSION = "1.0.5";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -1112,7 +1112,7 @@ function renderNearby() {
         saved?.nickname && n.lockName && n.lockName !== saved.nickname ? t("entrName", { name: n.lockName }) : null,
         n.state ? t(`lockState.${n.state}`) || n.state : null,
         saved ? `${t("dSerial")} ${saved.serial}` : null,
-        n.btName && n.lockName ? `Bluetooth “${n.btName}”` : null,
+        n.btName && n.lockName ? ltr(`Bluetooth “${n.btName}”`) : null,
       ].filter(Boolean);
       sub.textContent = parts.join(" · ");
       left.append(title, sub);

@@ -3,11 +3,16 @@
 <head>
   <meta charset="utf-8">
   <script>
-    // Language: the saved one, else the browser's. Set before anything is drawn, so Hebrew starts right-to-left.
+    // Language: the saved one, else the link's (?lang=ru), else the browser's. Set before anything is drawn, so Hebrew starts right-to-left.
     (() => {
       const known = ["en", "ru", "he"];
       let lang = null;
       try { lang = localStorage.getItem("entr.lang"); } catch {}
+      const linked = new URLSearchParams(location.search).get("lang");
+      if (!known.includes(lang) && known.includes(linked)) {
+        lang = linked;
+        try { localStorage.setItem("entr.lang", lang); } catch {}
+      }
       if (!known.includes(lang)) {
         const wanted = (navigator.languages ?? [navigator.language]).map((l) => String(l).slice(0, 2).toLowerCase().replace("iw", "he"));
         lang = wanted.find((l) => known.includes(l)) ?? "en";
@@ -486,9 +491,9 @@
 
   <footer>
     <a class="real-only" href="?demo" data-i18n="demoTry"></a><span class="real-only"> · </span>
-    <a href="help.html" data-i18n="help">Help and supported locks</a> ·
     <a href="https://github.com/alexeym2012/entr-lock-web" data-i18n="footer"></a>
     · <span id="appVersion"></span>
+    <p class="contact"><a href="help.html" lang="en" hreflang="en">Help</a> · <a href="help-ru.html" lang="ru" hreflang="ru">Справка</a> · <a href="help-he.html" lang="he" hreflang="he">עזרה</a></p>
     <p class="contact"><span data-i18n="contact"></span> <a href="mailto:alexeym.bpsys@gmail.com?subject=ENTR%20Lock">alexeym.bpsys@gmail.com</a></p>
   </footer>
 </main>
@@ -511,6 +516,6 @@
   <label><span data-i18n="language"></span><select id="lang"></select></label>
 </aside>
 
-<script type="module" src="app.js?v=1.0.4"></script>
+<script type="module" src="app.js?v=1.0.5"></script>
 </body>
 </html>

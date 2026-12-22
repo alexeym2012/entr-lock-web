@@ -14,7 +14,7 @@
 <p align="center">
   <a href="https://alexeym2012.github.io/entr-lock-web/"><b>Open the app</b></a> ·
   <a href="https://alexeym2012.github.io/entr-lock-web/?demo">Try the demo</a> ·
-  <a href="https://alexeym2012.github.io/entr-lock-web/help.html">Help</a> ·
+  <a href="https://alexeym2012.github.io/entr-lock-web/help.html">Help</a> · <a href="https://alexeym2012.github.io/entr-lock-web/help-ru.html">Справка на русском</a> · <a href="https://alexeym2012.github.io/entr-lock-web/help-he.html">עזרה בעברית</a> ·
   <a href="#getting-started">Getting started</a> ·
   <a href="#entr-lock-vs-the-official-app">vs. the official app</a>
 </p>
