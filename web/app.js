@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=2.0.8";
-import { applyDocument, t } from "./i18n.js?v=2.0.8";
+} from "./entr.js?v=2.0.9";
+import { applyDocument, t } from "./i18n.js?v=2.0.9";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "2.0.8";
+const APP_VERSION = "2.0.9";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -284,12 +284,30 @@ function keyDestination() {
 }
 
 /** Top of the home page: which lock the buttons control, and with which key. */
+/** Users and Settings change things in a lock: say which one, and with which key. */
+function renderManaged(saved, serial) {
+  for (const id of ["managedUsers", "managedSettings"]) {
+    const box = $(id);
+    box.hidden = DEMO || (!creds && !saved);
+    box.querySelector(".managed-lock").textContent = serial ? lockLabel(saved ?? { serial }) : t("lockNotLinked");
+    box.querySelector(".managed-sub").textContent = [serial || t("lockNotLinkedHint"), creds ? `🔑 ${keyHolder(creds) || "—"} · ${roleName(creds.role)}` : t("noKeyHere")].join("\n");
+    box.querySelector(".managed-change").hidden = locks.length < 2;
+  }
+}
+
+/** Ask before a serious change, naming the lock it's for. */
+function confirmForLock(question) {
+  const serial = creds?.serial;
+  return confirm(serial ? `${t("forLock", { name: lockLabel(findLock(serial) ?? { serial }), serial })}\n\n${question}` : question);
+}
+
 function renderUsing() {
   const serial = creds ? creds.serial : activeSerial;
   const saved = findLock(serial);
   $("using").hidden = !creds && !saved;
   // The buttons say which lock they act on: the card above may be scrolled away.
   for (const el of document.querySelectorAll(".for-lock")) el.textContent = serial ? lockLabel(saved ?? { serial }) : "";
+  renderManaged(saved, serial);
   if ($("using").hidden) return;
   $("useLock").textContent = serial ? lockLabel(saved ?? { serial }) : t("lockNotLinked");
   const signal = saved && canWatch ? (isSearching(saved.deviceId) ? t("listening") : signalText(saved.deviceId)) : null;
@@ -1410,7 +1428,7 @@ function renderUsers() {
         del.textContent = u.state === KEY_STATE.pending ? t("cancelInvite") : t("delete");
         del.dataset.lock = "";
         del.onclick = () => {
-          if (confirm(t("deleteConfirm", { name: u.name }))) userAction("deleteUser", u, t("deleting"));
+          if (confirmForLock(t("deleteConfirm", { name: u.name }))) userAction("deleteUser", u, t("deleting"));
         };
         actions.append(del);
         li.append(actions);
@@ -1564,7 +1582,7 @@ $("saveSettings").onclick = () => {
   if (!code) return;
   const wanted = settingsFromForm();
   if (!wanted) return;
-  if (!confirm(t("saveSettingsConfirm", { name: wanted.lockName }))) return;
+  if (!confirmForLock(t("saveSettingsConfirm", { name: wanted.lockName }))) return;
   withLock(t("savingSettings"), async (lock, sn) => {
     requireEuro(sn);
     await lock.writeSettings(code, creds, wanted);
@@ -1585,7 +1603,7 @@ $("changeMaster").onclick = () => {
   if (!isValidSecret(a)) return setMessage(t("passwordRules"), "error");
   const wanted = settingsFromForm();
   if (!wanted) return;
-  if (!confirm(t("changeMasterConfirm"))) return;
+  if (!confirmForLock(t("changeMasterConfirm"))) return;
   withLock(t("changingMaster"), async (lock, sn) => {
     requireEuro(sn);
     // Keep sound and auto-lock as they are now; only the password (and the given name) change.
@@ -1702,7 +1720,7 @@ $("addAccessory").onclick = () => {
 $("calibrate").onclick = () => {
   const code = adminCodeOrComplain("settingsAdminCode");
   if (!code) return;
-  if (!confirm(t("calibrateConfirm"))) return;
+  if (!confirmForLock(t("calibrateConfirm"))) return;
   withLock(t("calibrating"), async (lock) => {
     await lock.calibrate(code, creds, { door: DOOR[$("calDoor").value], lockType: LOCK_TYPE[$("calType").value] });
     setMessage(t("calibrated"), "ok");
@@ -1712,7 +1730,7 @@ $("calibrate").onclick = () => {
 $("calibrateMagnet").onclick = () => {
   const code = adminCodeOrComplain("settingsAdminCode");
   if (!code) return;
-  if (!confirm(t("magnetConfirm"))) return;
+  if (!confirmForLock(t("magnetConfirm"))) return;
   withLock(t("calibrating"), async (lock) => {
     await lock.calibrateMagnet(code, creds);
     setMessage(t("magnetCalibrated"), "ok");
@@ -1723,7 +1741,7 @@ $("factoryReset").onclick = () => {
   const code = adminCodeOrComplain("settingsAdminCode");
   if (!code) return;
   if ($("resetConfirm").value.trim() !== "RESET") return setMessage(t("resetTypeFirst"), "error");
-  if (!confirm(t("resetConfirmDialog"))) return;
+  if (!confirmForLock(t("resetConfirmDialog"))) return;
   withLock(t("resetting"), async (lock, sn) => {
     await lock.factoryReset(code, creds);
     locks = locks.filter((l) => l.serial !== sn.serial);

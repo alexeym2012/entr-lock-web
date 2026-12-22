@@ -176,6 +176,11 @@
     .view { display: grid; gap: 16px; }
     .page-head { display: flex; align-items: center; gap: 12px; }
     .page-head h2 { margin: 0; font-size: 22px; }
+    .managed { display: flex; align-items: center; gap: 12px; border: 2px solid var(--accent); }
+    .managed .grow { flex: 1; min-width: 0; }
+    .managed span, .managed small { display: block; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+    .managed small { white-space: pre-line; }
+    .managed b { display: block; font-size: 20px; overflow-wrap: anywhere; }
     .page-body h3.first { margin-top: 0; }
     #adminCodeSection { border-bottom: 1px solid var(--line); padding-bottom: 16px; margin-bottom: 16px; }
     #message { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 8px 0; }
@@ -332,6 +337,10 @@
       </button>
       <h2 data-i18n="tabUsers"></h2>
     </div>
+    <div class="managed card" id="managedUsers" hidden>
+      <div class="grow"><span data-i18n="managingLock"></span><b class="managed-lock"></b><small class="managed-sub"></small></div>
+      <button class="small managed-change" data-view="locks" data-i18n="changeLock"></button>
+    </div>
     <div class="card page-body">
     <p class="hint" id="usersNeedAdmin" hidden></p>
     <div id="usersBody">
@@ -386,6 +395,10 @@
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
       <h2 data-i18n="tabSettings"></h2>
+    </div>
+    <div class="managed card" id="managedSettings" hidden>
+      <div class="grow"><span data-i18n="managingLock"></span><b class="managed-lock"></b><small class="managed-sub"></small></div>
+      <button class="small managed-change" data-view="locks" data-i18n="changeLock"></button>
     </div>
     <div class="card page-body">
     <p class="hint" id="settingsNote" hidden></p>
@@ -461,6 +474,6 @@
 
 </aside>
 
-<script type="module" src="app.js?v=2.0.8"></script>
+<script type="module" src="app.js?v=2.0.9"></script>
 </body>
 </html>

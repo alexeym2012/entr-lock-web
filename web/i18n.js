@@ -91,6 +91,7 @@ const STRINGS = {
     forgetOwnConfirm: "Forget your own lock “{name}”? Your key stays, but the next Unlock or Lock will ask you to pick the lock from the Bluetooth list again.",
     lockForgotten: "“{name}” was removed from your list. To add it again, pick it from the Bluetooth list.",
     inUse: "✓ active", noKeyFor: "no key",
+    managingLock: "You're managing", changeLock: "Change", forLock: "Lock: {name} ({serial})",
     usingLock: "Active lock", usingKey: "Opened with key",
     lockNotLinked: "Not linked yet", lockNotLinkedHint: "Pick a lock to check that the key works with it.",
     roleCan: { 0: "user: can lock and unlock", 1: "admin: can also manage users and settings", 2: "owner: full control" },
