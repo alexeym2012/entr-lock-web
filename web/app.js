@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=2.0.0";
-import { applyDocument, t } from "./i18n.js?v=2.0.0";
+} from "./entr.js?v=2.0.1";
+import { applyDocument, t } from "./i18n.js?v=2.0.1";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "2.0.0";
+const APP_VERSION = "2.0.1";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -208,7 +208,7 @@ function activateLock(saved) {
   if (!creds) return setMessage(t("selectedNoKey", { name }));
   const done = () => setMessage(t("nowUsing", { name, key: keyHolder(creds) }), "ok");
   if (document.body.classList.contains("no-bluetooth")) return done();
-  if (doorDevice()) {
+  if (devicesReady || doorDevice()) {
     done();
     return comeBack(); // connects in advance; Unlock works meanwhile
   }
@@ -293,7 +293,7 @@ function renderUsing() {
   for (const el of document.querySelectorAll(".for-lock")) el.textContent = serial ? lockLabel(saved ?? { serial }) : "";
   if ($("using").hidden) return;
   $("useLock").textContent = serial ? lockLabel(saved ?? { serial }) : t("lockNotLinked");
-  const signal = door && saved && door.dev.id === saved.deviceId ? t(door.ready ? "doorReady" : "doorConnecting") : saved && canWatch ? (isSearching(saved.deviceId) ? t("listening") : signalText(saved.deviceId)) : null;
+  const signal = doorText(saved) ?? (saved && canWatch ? (isSearching(saved.deviceId) ? t("listening") : signalText(saved.deviceId)) : null);
   $("useLockSub").textContent = serial ? [serial, signal].filter(Boolean).join("\n") : t("lockNotLinkedHint");
   if (!creds) {
     $("useKey").textContent = t("noKeyHere");
@@ -719,6 +719,8 @@ async function withLock(label, fn, { needCreds = true, admin = false, long = fal
 
 const HOLD_MS = 12000; // how long to stay connected waiting for a tap; the lock can't talk to other phones meanwhile
 const MOTOR_MS = 1500; // the motor's running time, before the new state can be read
+const QUICK_FAILURE_MS = 3000;
+const KEEP_ASKING_MS = 15000;
 const BUSY = 23; // the lock's answer while its motor is still running
 const MAX_ADVANCE_TRIES = 3; // connections started by the page itself, per visit
 const FULL_START_KEY = "entr.fullStart"; // set if a lock turns out to need version and serial number read first
@@ -735,6 +737,14 @@ const DOOR_COMMANDS = {
 /** The active lock's device, if it can be connected without the Bluetooth list. */
 const doorDevice = () => (!DEMO && creds?.serial && permitted.get(findLock(creds.serial)?.deviceId)) || null;
 
+/** "connecting…" or "connected, ready" for the lock the page is connecting to, else null. */
+function doorText(saved) {
+  if (!saved) return null;
+  if (door) return door.dev.id === saved.deviceId ? t(door.ready ? "doorReady" : "doorConnecting") : null;
+  // About to connect, as soon as the browser lists its remembered devices.
+  return devicesReady && doorWanted && creds?.serial === saved.serial ? t("doorConnecting") : null;
+}
+
 /** Connect in advance. Quiet: a lock that's out of range is no news. */
 function prepareDoor() {
   if (!doorWanted || door || busy || naming || document.visibilityState !== "visible") return;
@@ -748,11 +758,20 @@ function prepareDoor() {
 async function doorCommand(name) {
   const command = { name, at: performance.now() };
   if (!creds) return setMessage(t("needKey"), "error");
+  const key = creds;
   if (!door && busy) return;
   if (!door && devicesReady && !doorDevice()) {
     // Tapped before the browser listed its remembered devices: wait for them, or its Bluetooth list would open.
     setMessage(`${t(DOOR_COMMANDS[name].label)}…`);
     await devicesReady;
+    if (creds !== key) return setMessage(""); // another lock was chosen meanwhile: the tap wasn't meant for it
+  }
+  if (door?.ended) {
+    // This connection is being given up, e.g. for another lock: the tap is for the next one.
+    setMessage(`${t(DOOR_COMMANDS[name].label)}…`);
+    await door.finished;
+    if (creds !== key) return setMessage("");
+    return doorCommand(name);
   }
   if (door) {
     if (door.command?.name === name) return; // tapped twice
@@ -782,6 +801,7 @@ function startDoor(dev, command) {
   setBusy(true);
   if (command) announce(command);
   renderUsing();
+  scheduleRender();
   d.finished = runDoor(d);
   return d.finished;
 }
@@ -809,6 +829,7 @@ async function runDoor(d) {
   door = null;
   setBusy(false);
   renderUsing();
+  scheduleRender();
   if (d.ended || !error) return;
   log(`Error: ${describeError(error)}`, "error");
   const { command } = d;
@@ -826,8 +847,26 @@ async function connectDoor(d) {
   const begun = performance.now();
   let connected = false;
   const open = async (full) => {
-    d.session = new EntrSession(d.dev, log);
-    await d.session.connect();
+    for (const from = performance.now(); ; ) {
+      const tried = performance.now();
+      d.session = new EntrSession(d.dev, log);
+      try {
+        await d.session.connect();
+        break;
+      } catch (err) {
+        // Some browsers refuse at once until they've noticed the lock: keep asking instead of waiting for a signal.
+        const now = performance.now();
+        if (d.ended || now - tried > QUICK_FAILURE_MS || now - from > KEEP_ASKING_MS) throw err;
+        log(`Not connected yet (${describeError(err)}); asking again`);
+        d.session.abort();
+        await new Promise((resolve) => {
+          const timer = setTimeout(resolve, 300);
+          d.wake = () => (clearTimeout(timer), resolve());
+        });
+        d.wake = null;
+        if (d.ended) return null;
+      }
+    }
     if (d.ended) return null;
     connected = true;
     answered.set(d.dev.id, Date.now());
@@ -860,8 +899,9 @@ async function connectDoor(d) {
   else d.session.state ??= findLock(serial)?.lastState ?? null; // Unlock follows the auto-lock setting in it
   d.ready = true;
   doorWanted = false;
-  log(`Connected and ready after ${Math.round(performance.now() - begun)} ms`);
+  log(`Connected and ready after ${Math.round(performance.now() - begun)} ms (${Math.round(performance.now())} ms after the page opened)`);
   renderUsing();
+  renderNearby();
 }
 
 /** Run commands as they're tapped; leave when nothing comes for a while. */
@@ -1059,6 +1099,7 @@ function rememberPermitted(dev) {
     showNearbySection();
   }
   permitted.set(dev.id, dev);
+  if (!door && isLockInUse(savedByDevice(dev.id)?.serial)) prepareDoor(); // before anything else uses the radio
   if (watches) {
     searchUntil.set(dev.id, Date.now() + SEARCH_MS);
     setTimeout(renderNearby, SEARCH_MS + 100); // then say it wasn't heard; watching goes on
@@ -1076,7 +1117,8 @@ const WATCH_CYCLE_MS = 12000;
 const SEARCH_MS = 25000; // how long a silent lock counts as being looked for: two watch cycles
 const searchUntil = new Map(); // device id → time until which the page shows it's listening for the lock
 let loadingKnown = false; // waiting for the browser's list of remembered devices
-const isSearching = (id) => !nearby.has(id) && (searchUntil.get(id) ?? 0) > Date.now();
+const isFound = (id) => nearby.has(id) || answered.has(id);
+const isSearching = (id) => !isFound(id) && (searchUntil.get(id) ?? 0) > Date.now();
 const lastHeard = new Map(); // device id → time of its latest advertisement
 const loggedShapes = new Map(); // device id → different advertisements logged so far, for diagnosing browsers
 const MAX_LOGGED_SHAPES = 6;
@@ -1185,7 +1227,7 @@ function renderNearbySearch() {
   const watched = [...permitted.values()].filter((d) => typeof d.watchAdvertisements === "function");
   const searching = watched.some((d) => isSearching(d.id));
   $("nearbySearch").hidden = !(loadingKnown || searching);
-  const text = searching ? t("searchProgress", { found: watched.filter((d) => nearby.has(d.id)).length, total: watched.length }) : t("searchLoading");
+  const text = searching ? t("searchProgress", { found: watched.filter((d) => isFound(d.id)).length, total: watched.length }) : t("searchLoading");
   if ($("nearbySearchText").textContent !== text) $("nearbySearchText").textContent = text;
 }
 
@@ -1213,7 +1255,7 @@ function renderNearby() {
       title.textContent = (saved && lockLabel({ ...saved, advertisedName: n.lockName ?? saved.advertisedName })) || n.lockName || `“${n.btName || "?"}”`;
       const sub = document.createElement("small");
       const parts = [
-        n.unheard && isSearching(n.deviceId) ? t("listening") : n.unheard || n.stale ? signalText(n.deviceId) : null,
+        doorText(saved) ? doorText(saved) : n.unheard && isSearching(n.deviceId) ? t("listening") : n.unheard || n.stale ? signalText(n.deviceId) : null,
         n.rssi != null ? `${n.rssi} dBm` : null,
         saved?.nickname && n.lockName && n.lockName !== saved.nickname ? t("entrName", { name: n.lockName }) : null,
         n.state ? t(`lockState.${n.state}`) || n.state : null,
@@ -1410,7 +1452,8 @@ async function initAdvanced() {
     renderNearbySearch();
     try {
       const listed = navigator.bluetooth.getDevices();
-      devicesReady = listed.then((devs) => devs.forEach(rememberPermitted)).catch((err) => log(`Can't list remembered devices: ${describeError(err)}`));
+      devicesReady = listed.then((devs) => [...devs].sort((a, b) => isLockInUse(savedByDevice(b.id)?.serial) - isLockInUse(savedByDevice(a.id)?.serial)).forEach(rememberPermitted)).catch((err) => log(`Can't list remembered devices: ${describeError(err)}`));
+      renderUsing();
       await devicesReady;
       prepareDoor();
     } finally {
