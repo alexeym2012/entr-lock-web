@@ -7,12 +7,14 @@
 <p align="center">
   <b>Your ENTR smart lock, right in the browser.</b><br>
   Unlock, lock, check status, manage users and set up Mul-T-Lock · Yale · TESA · Vachette ENTR locks
-  over Web Bluetooth. No official app, no cloud, no hub, no install.
+  over Web Bluetooth. No official app, no cloud, no hub, no install.<br>
+  An open-source <b>ENTR app alternative</b> for Mul-T-Lock ENTR on Android, iPhone and computers.
 </p>
 
 <p align="center">
   <a href="https://alexeym2012.github.io/entr-lock-web/"><b>Open the app</b></a> ·
   <a href="https://alexeym2012.github.io/entr-lock-web/?demo">Try the demo</a> ·
+  <a href="https://alexeym2012.github.io/entr-lock-web/help.html">Help</a> ·
   <a href="#getting-started">Getting started</a> ·
   <a href="#entr-lock-vs-the-official-app">vs. the official app</a>
 </p>
@@ -26,7 +28,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshot.png" width="360" alt="ENTR Lock: lock status, unlock and lock buttons, nearby locks with signal strength">
+  <img src="docs/screenshot.png" width="360" alt="ENTR Lock: lock status, unlock and lock buttons, your locks with signal strength">
 </p>
 
 ## Why
@@ -48,14 +50,15 @@ lock's own protocol. Open it, tap **Unlock**, done. Everything runs in your brow
   add **remote controls** and other accessories, set your admin password
 - ⚙️ **Settings and maintenance**: sound, auto-lock, lock name, master password, **lock and door-magnet
   calibration**, factory reset
-- 📡 **Nearby locks**: names from the ENTR app, live signal strength, the closest lock first, one-tap
-  connect (with Chrome's advanced Bluetooth, see below)
+- 📡 **Your own locks in one list**: live signal strength, the closest lock first and one-tap connect
+  (in Bluefy, or with Chrome's advanced Bluetooth, see below)
 - 🔎 **Know which lock you picked**: serial number, type, protocol version, whether your key fits and its
   full state, before any command; it never sends a command to a lock your key doesn't belong to
 - 🗂️ **Remembers your locks** with their names, serial numbers and last state
 - 🔒 **Private by design**: no account, no cloud, no server. Keys never leave your browser
 - 📱 **Installable**: add it to your home screen like an app
 - 🧪 **Demo mode** to try everything without a lock: [open the demo](https://alexeym2012.github.io/entr-lock-web/?demo)
+- 🌍 **English, Russian and Hebrew** (right-to-left), chosen in the menu
 - 🪶 **Zero dependencies**: plain HTML, CSS and JavaScript
 
 ## ENTR Lock vs. the official app

@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ENTR app alternative: control an ENTR smart lock from the browser | ENTR Lock</title>
+  <meta name="description" content="How to unlock, lock and manage a Mul-T-Lock ENTR smart lock from Chrome or from an iPhone, without the official ENTR app: supported locks and phones, setup, common questions.">
+  <link rel="canonical" href="https://alexeym2012.github.io/entr-lock-web/help.html">
+  <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#16150f" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Control an ENTR smart lock from the browser">
+  <meta property="og:description" content="Supported locks and phones, setup and common questions about ENTR Lock, an open-source alternative to the ENTR app.">
+  <meta property="og:url" content="https://alexeym2012.github.io/entr-lock-web/help.html">
+  <meta property="og:image" content="https://alexeym2012.github.io/entr-lock-web/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <style>
+    :root { --bg: #f4f1e8; --card: #fffdf7; --ink: #1d1c16; --muted: #6f6b5e; --line: #e2ddcd; --accent: #e6d43a; color-scheme: light dark; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #16150f; --card: #212019; --ink: #f1eee2; --muted: #a29d8c; --line: #34322a; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: max(20px, env(safe-area-inset-top)) 16px 40px; }
+    main { max-width: 680px; margin: 0 auto; }
+    a { color: inherit; }
+    .brand { display: inline-flex; align-items: center; gap: 12px; font-weight: 700; text-decoration: none; }
+    .brand img { width: 44px; height: 44px; }
+    h1 { font-size: 28px; line-height: 1.2; margin: 24px 0 12px; }
+    h2 { font-size: 20px; margin: 32px 0 8px; }
+    h3 { font-size: 16px; margin: 20px 0 4px; }
+    p { margin: 0 0 12px; }
+    ul, ol { padding-left: 22px; margin: 0 0 12px; }
+    li { margin: 4px 0; }
+    .go { display: flex; flex-wrap: wrap; gap: 12px; margin: 20px 0; }
+    .go a { flex: 1 1 180px; text-align: center; padding: 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); text-decoration: none; font-weight: 600; }
+    .go a:first-child { background: var(--accent); color: #1d1c16; border-color: transparent; }
+    .table { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 14px; margin: 0 0 12px; }
+    table { border-collapse: collapse; width: 100%; font-size: 14px; }
+    th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+    tr:last-child td { border-bottom: 0; }
+    footer { margin-top: 40px; font-size: 13px; color: var(--muted); }
+  </style>
+</head>
+<body>
+<main>
+  <a class="brand" href="./"><img src="icon.svg" alt="" width="44" height="44"> ENTR Lock</a>
+
+  <h1>Control your ENTR smart lock from the browser</h1>
+  <p>ENTR Lock is a free, open-source alternative to the official ENTR app. It is a web page that unlocks, locks
+    and manages a Mul-T-Lock ENTR smart lock over Bluetooth. There is nothing to install from an app store, no account and no cloud.</p>
+  <div class="go"><a href="./">Open the app</a><a href="./?demo">Try the demo without a lock</a></div>
+
+  <h2>What you can do</h2>
+  <ul>
+    <li>Unlock and lock the door, and see whether it is locked and closed, the battery level and auto-lock.</li>
+    <li>Add a key with an activation code, set up a new lock, or recover owner access with the master password.</li>
+    <li>Invite, disable and remove users, and add remote controls.</li>
+    <li>Change sound, auto-lock, the lock's name and master password, calibrate the lock, or reset it.</li>
+    <li>Use it in English, Russian or Hebrew: choose the language in the <b>☰</b> menu.</li>
+  </ul>
+
+  <h2>Which locks work</h2>
+  <p><b>Mul-T-Lock ENTR EURO</b> is tested on a real lock: unlock, lock, status and activation codes.</p>
+  <p><b>Yale ENTR, TESA ENTR, Vachette ENTR</b> and other ENTR versions will probably work, but nobody has confirmed it yet.
+    If you have one, please <a href="https://github.com/alexeym2012/entr-lock-web/issues/new?template=lock-report.yml">tell us how it went</a>.</p>
+  <p>User management, setup, settings, calibration and reset have been checked against a simulated lock, not on every real model.</p>
+
+  <h2>Which phones and computers work</h2>
+  <div class="table"><table>
+    <thead><tr><th>Device</th><th>Browser</th></tr></thead>
+    <tbody>
+      <tr><td>Android</td><td>Chrome, Edge or Samsung Internet</td></tr>
+      <tr><td>iPhone, iPad</td><td><a href="https://apps.apple.com/app/bluefy-web-ble-browser/id1492822055">Bluefy</a>, a free browser. Safari and Chrome on iPhone can't use Bluetooth on web pages.</td></tr>
+      <tr><td>Windows, macOS, ChromeOS</td><td>Chrome or Edge</td></tr>
+      <tr><td>Linux</td><td>Chrome, possibly with an experimental setting turned on</td></tr>
+    </tbody>
+  </table></div>
+  <p>Firefox doesn't support Bluetooth on web pages.</p>
+
+  <h2>How to connect your lock</h2>
+  <ol>
+    <li>Stand near the door and <a href="./">open the app</a> in one of the browsers above.</li>
+    <li>Open <b>☰ → Keys</b> and add a key. The easiest way: in the official ENTR app, the lock's owner adds a user
+      and gets a 6-character activation code. Enter that code and tap <b>Redeem code</b>.</li>
+    <li>Pick your lock in the browser's Bluetooth list. ENTR locks are called <b>“E”</b> or <b>“entr”</b> there.</li>
+    <li>Tap <b>Unlock</b> or <b>Lock</b>.</li>
+  </ol>
+
+  <h2>Common questions</h2>
+  <h3>Can I open an ENTR lock without the official app?</h3>
+  <p>Yes. You need a key for the lock: an activation code from its owner, or the master password. ENTR Lock can't open a lock you have no key for.</p>
+  <h3>Does the official ENTR app keep working?</h3>
+  <p>Yes, if you add a key with an activation code: the app stays the owner. If you use <b>Recover owner access</b>, the device that was the owner loses owner access.</p>
+  <h3>The ENTR app doesn't find my lock. Will this help?</h3>
+  <p>It may: ENTR Lock connects on its own, without the app. You still need Bluetooth turned on, a charged lock and to be close to the door.
+    Close the ENTR app on phones nearby first, because one of them may be connected to the lock.</p>
+  <h3>Can I open the door remotely, over the internet?</h3>
+  <p>No. The lock only has Bluetooth, so you need to be near the door.</p>
+  <h3>Does it work with Home Assistant?</h3>
+  <p>No. ENTR Lock is a web page you open yourself, not a smart-home integration.</p>
+  <h3>Where are my keys stored?</h3>
+  <p>Only in your browser, and they aren't encrypted there. Anyone who can use that browser can open your door, so protect the device.
+    Clearing the site's data deletes the keys. The page has no server and sends your keys nowhere.</p>
+  <h3>Can it update the lock's firmware?</h3>
+  <p>No. Use the official app for that.</p>
+
+  <footer>
+    <p><a href="https://github.com/alexeym2012/entr-lock-web">Source code on GitHub</a> · Questions: <a href="mailto:alexeym.bpsys@gmail.com?subject=ENTR%20Lock">alexeym.bpsys@gmail.com</a></p>
+    <p>ENTR, Mul-T-Lock, Yale, TESA, Vachette and ASSA ABLOY are trademarks of their owners. This is an independent project, not affiliated with ASSA ABLOY or its brands.</p>
+  </footer>
+</main>
+</body>
+</html>

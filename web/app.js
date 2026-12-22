@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement,
-} from "./entr.js?v=1.0.2";
-import { applyDocument, t } from "./i18n.js?v=1.0.2";
+} from "./entr.js?v=1.0.3";
+import { LANGUAGES, applyDocument, lang, ltr, saveLanguage, t, translateError } from "./i18n.js?v=1.0.3";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "1.0.2";
+const APP_VERSION = "1.0.3";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -107,6 +107,7 @@ function disableBluetoothControls() {
 function setBusy(on) {
   busy = on;
   document.body.classList.toggle("busy", locked());
+  $("lang").disabled = locked(); // changing it reloads the page
   const off = document.body.classList.contains("no-bluetooth");
   for (const b of document.querySelectorAll("button[data-lock]")) b.disabled = locked() || off;
   // The page's own status reading doesn't hold up Unlock and Lock: they run right after it.
@@ -280,6 +281,11 @@ function keyDestination() {
   };
 }
 
+/** Words the lock library reports in English. */
+const wordOr = (key, word) => (t(key) === key ? word : t(key));
+const batteryLevel = (level) => wordOr(`batteryLevel.${level}`, level);
+const volumeName = (level) => (lang === "en" ? level : wordOr(`volume.${level}`, level));
+
 /** Top of the home page: which lock the buttons control, and with which key. */
 /** Users and Settings change things in a lock: say which one, and with which key. */
 function renderManaged(saved, serial) {
@@ -345,7 +351,7 @@ function renderStatus(st, when) {
   $("stDoor").textContent = st.doorClosed ? t("doorClosed") : t("doorOpen");
   $("stDoor").dataset.state = st.doorClosed ? "ok" : "warn";
   $("stBattery").textContent =
-    (st.batteryPercentage != null ? `${st.batteryPercentage}%` : st.batteryState) + (st.charging ? " ⚡" : "");
+    (st.batteryPercentage != null ? `${st.batteryPercentage}%` : batteryLevel(st.batteryState)) + (st.charging ? " ⚡" : "");
   $("stBattery").dataset.state = st.batteryState === "low" ? "warn" : "ok";
   $("stAuto").textContent = st.autoLock ? t("on") : t("off");
   $("stWhen").textContent = t("updated", { time: new Date(when).toLocaleString() });
@@ -377,7 +383,7 @@ function humanError(err) {
     const known = t(`lockErrors.${err.code}`);
     return known !== `lockErrors.${err.code}` ? known : t("lockErrGeneric", { code: `${err.category}/${err.code}` });
   }
-  return err?.message || String(err);
+  return translateError(err?.message || String(err));
 }
 
 // ---------- lock session ----------
@@ -529,9 +535,9 @@ function renderDetails(d) {
     rows.push(
       [t("lock"), st.locked ? t("locked") : t("unlocked")],
       [t("door"), st.doorClosed ? t("doorClosed") : t("doorOpen")],
-      [t("battery"), (st.batteryPercentage != null ? `${st.batteryPercentage}%` : st.batteryState) + (st.charging ? ` (${t("charging")})` : "")],
+      [t("battery"), (st.batteryPercentage != null ? `${st.batteryPercentage}%` : batteryLevel(st.batteryState)) + (st.charging ? ` (${t("charging")})` : "")],
       [t("autoLock"), st.autoLock ? t("on") : t("off")],
-      [t("dSound"), st.muted ? t("muted") : st.volume],
+      [t("dSound"), st.muted ? t("muted") : volumeName(st.volume)],
     );
     if (st.passcodeRequired !== undefined) rows.push([t("dCode"), yesNo(st.passcodeRequired)]);
   }
@@ -580,8 +586,8 @@ function renderLocks() {
         `${t("dSerial")}: ${l.serial}`,
         `${l.firmware} · ${t("protocolShort")} ${l.version}`,
         `${t("dName")}: “${l.btName || "—"}”`,
-        l.deviceId ? `${t("dDeviceId")}: ${l.deviceId}` : null,
-        st ? `${st.locked ? t("locked") : t("unlocked")} · ${st.batteryPercentage != null ? `${st.batteryPercentage}%` : st.batteryState}` : null,
+        l.deviceId ? `${t("dDeviceId")}: ${ltr(l.deviceId)}` : null,
+        st ? `${st.locked ? t("locked") : t("unlocked")} · ${st.batteryPercentage != null ? `${st.batteryPercentage}%` : batteryLevel(st.batteryState)}` : null,
         canWatch ? signalText(l.deviceId) : null,
         t("lastSeen", { time: new Date(l.lastSeen).toLocaleString() }),
       ].filter(Boolean);
@@ -1102,7 +1108,7 @@ function renderNearby() {
       const sub = document.createElement("small");
       const parts = [
         n.unheard && isSearching(n.deviceId) ? t("listening") : n.unheard || n.stale ? signalText(n.deviceId) : null,
-        n.rssi != null ? `${n.rssi} dBm` : null,
+        n.rssi != null ? ltr(`${n.rssi} dBm`) : null,
         saved?.nickname && n.lockName && n.lockName !== saved.nickname ? t("entrName", { name: n.lockName }) : null,
         n.state ? t(`lockState.${n.state}`) || n.state : null,
         saved ? `${t("dSerial")} ${saved.serial}` : null,
@@ -1826,6 +1832,11 @@ class DemoLock {
 // ---------- start ----------
 
 applyDocument();
+$("lang").replaceChildren(...Object.entries(LANGUAGES).map(([code, name]) => Object.assign(document.createElement("option"), { value: code, textContent: name, selected: code === lang })));
+$("lang").onchange = () => {
+  saveLanguage($("lang").value);
+  location.reload();
+};
 $("appVersion").textContent = `v${APP_VERSION}`;
 document.body.classList.toggle("demo", DEMO);
 if (DEMO) {

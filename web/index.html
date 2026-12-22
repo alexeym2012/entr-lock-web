@@ -2,8 +2,24 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <script>
+    // Language: the saved one, else the browser's. Set before anything is drawn, so Hebrew starts right-to-left.
+    (() => {
+      const known = ["en", "ru", "he"];
+      let lang = null;
+      try { lang = localStorage.getItem("entr.lang"); } catch {}
+      if (!known.includes(lang)) {
+        const wanted = (navigator.languages ?? [navigator.language]).map((l) => String(l).slice(0, 2).toLowerCase().replace("iw", "he"));
+        lang = wanted.find((l) => known.includes(l)) ?? "en";
+      }
+      document.documentElement.lang = lang;
+      document.documentElement.dir = lang === "he" ? "rtl" : "ltr";
+    })();
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>ENTR Lock</title>
+  <title>ENTR Lock – open Mul-T-Lock &amp; Yale ENTR smart locks from your browser</title>
+  <meta name="apple-mobile-web-app-title" content="ENTR Lock">
+  <link rel="canonical" href="https://alexeym2012.github.io/entr-lock-web/">
   <meta name="description" content="Unlock, lock and check your Mul-T-Lock / Yale / TESA ENTR smart lock from the browser over Web Bluetooth. No official app, no cloud, no hub. Open source.">
   <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#16150f" media="(prefers-color-scheme: dark)">
@@ -13,6 +29,22 @@
   <meta property="og:url" content="https://alexeym2012.github.io/entr-lock-web/">
   <meta property="og:image" content="https://alexeym2012.github.io/entr-lock-web/og.png">
   <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "ENTR Lock",
+    "url": "https://alexeym2012.github.io/entr-lock-web/",
+    "description": "Unlock, lock and manage ENTR smart locks from the browser over Web Bluetooth. Open-source alternative to the ENTR app.",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "Android, Windows, macOS, ChromeOS, iOS (Bluefy)",
+    "browserRequirements": "Requires Web Bluetooth",
+    "isAccessibleForFree": true,
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+    "author": { "@type": "Person", "name": "Alexey Murashkevich" },
+    "license": "https://opensource.org/licenses/MIT"
+  }
+  </script>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-180.png">
@@ -88,7 +120,10 @@
     }
     textarea { min-height: 90px; font: 12px/1.4 ui-monospace, Menlo, monospace; resize: vertical; }
     #keyInfo { margin: 0 0 12px; font-size: 14px; }
-    code { font: 13px ui-monospace, Menlo, monospace; }
+    code { font: 13px ui-monospace, Menlo, monospace; direction: ltr; unicode-bidi: isolate; }
+    [dir="rtl"] .back svg { transform: scaleX(-1); }
+    [dir="rtl"] input[type="password"], [dir="rtl"] #keyCode { direction: ltr; text-align: right; }
+    [dir="rtl"] #dList dd { unicode-bidi: plaintext; text-align: right; }
     #log { white-space: pre-wrap; font: 12px/1.5 ui-monospace, Menlo, monospace; color: var(--muted); margin: 0; max-height: 260px; overflow: auto; }
     .hint { font-size: 13px; color: var(--muted); margin: 12px 0; }
     #lockDetails h2 { font-size: 16px; margin: 0 0 8px; }
@@ -110,17 +145,18 @@
     button.small { flex: 0 0 auto; }
     header .grow { flex: 1; min-width: 0; }
     .icon-btn { position: relative; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border-radius: 12px; flex: 0 0 auto; }
-    .icon-btn .dot { position: absolute; top: 8px; right: 8px; width: 9px; height: 9px; border-radius: 50%; background: var(--warn); }
+    .icon-btn .dot { position: absolute; top: 8px; inset-inline-end: 8px; width: 9px; height: 9px; border-radius: 50%; background: var(--warn); }
     #noKeyBanner { background: var(--card); border: 1px solid var(--line); }
     #noKeyBanner button { flex: 0 0 auto; }
     #backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 10; }
     #drawer {
-      position: fixed; top: 0; right: 0; bottom: 0; z-index: 11; width: min(420px, 92vw);
-      background: var(--bg); border-left: 1px solid var(--line);
+      position: fixed; top: 0; inset-inline-end: 0; bottom: 0; z-index: 11; width: min(420px, 92vw);
+      background: var(--bg); border-inline-start: 1px solid var(--line);
       transform: translateX(100%); visibility: hidden; transition: transform .25s ease, visibility 0s linear .25s; overflow-y: auto;
       padding: max(16px, env(safe-area-inset-top)) 16px 32px; display: grid; align-content: start; gap: 16px;
     }
-    #drawer.open { transform: none; visibility: visible; box-shadow: -12px 0 32px rgba(0,0,0,.18); transition: transform .25s ease; }
+    [dir="rtl"] #drawer { transform: translateX(-100%); }
+    #drawer.open, [dir="rtl"] #drawer.open { transform: none; visibility: visible; box-shadow: -12px 0 32px rgba(0,0,0,.18); transition: transform .25s ease; }
     @media (prefers-reduced-motion: reduce) { #drawer { transition: none; } }
     .drawer-head { display: flex; align-items: center; justify-content: space-between; }
     .drawer-head h2 { margin: 0; font-size: 20px; }
@@ -166,9 +202,9 @@
     .bars i.on { background: var(--ok); }
     #modeNote { text-align: center; }
     #modeNote code { overflow-wrap: anywhere; }
-    #flagRow ol { text-align: left; margin: 8px 0 12px; padding-left: 22px; display: grid; gap: 4px; }
+    #flagRow ol { text-align: start; margin: 8px 0 12px; padding-inline-start: 22px; display: grid; gap: 4px; }
     #flagList { display: grid; gap: 8px; }
-    #flagList .flag { display: grid; gap: 4px; text-align: left; padding: 10px 14px; font-size: 13px; }
+    #flagList .flag { display: grid; gap: 4px; text-align: start; padding: 10px 14px; font-size: 13px; }
     #flagList small { color: var(--muted); }
     details.sub { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 14px; }
     details.sub summary { margin-bottom: 0; }
@@ -188,11 +224,12 @@
     #message { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 8px 0; }
     #message:empty { display: none; }
     .nav { display: grid; gap: 8px; }
-    .nav button { text-align: left; font-size: 18px; font-weight: 600; padding: 14px 16px; }
+    .nav button { text-align: start; font-size: 18px; font-weight: 600; padding: 14px 16px; }
     .nav button[aria-current="page"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
     .hint.callout { color: var(--accent-ink); background: var(--accent); border-radius: 12px; padding: 10px 12px; font-weight: 600; }
     footer { text-align: center; font-size: 12px; color: var(--muted); }
     footer a { color: inherit; }
+    footer a, #appVersion { unicode-bidi: isolate; }
     footer .contact { margin: 8px 0 0; }
     body.demo .real-only { display: none; }
   </style>
@@ -201,7 +238,7 @@
 <main>
   <header>
     <img src="icon.svg" alt="">
-    <div class="grow"><h1 data-i18n="title">ENTR Lock</h1><small data-i18n="tagline"></small></div>
+    <div class="grow"><h1 data-i18n="title">ENTR Lock</h1><small data-i18n="tagline">Your ENTR smart lock over Bluetooth, right from the browser</small></div>
     <button id="menuBtn" class="icon-btn" aria-controls="drawer" aria-expanded="false" data-i18n-label="menu">
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       <span class="dot" id="menuDot" hidden></span>
@@ -260,7 +297,7 @@
 
     <details class="card">
       <summary data-i18n="log"></summary>
-      <pre id="log"></pre>
+      <pre id="log" dir="ltr"></pre>
     </details>
 
     <div id="modeNote" class="hint" hidden>
@@ -448,6 +485,7 @@
 
   <footer>
     <a class="real-only" href="?demo" data-i18n="demoTry"></a><span class="real-only"> · </span>
+    <a href="help.html" data-i18n="help">Help and supported locks</a> ·
     <a href="https://github.com/alexeym2012/entr-lock-web" data-i18n="footer"></a>
     · <span id="appVersion"></span>
     <p class="contact"><span data-i18n="contact"></span> <a href="mailto:alexeym.bpsys@gmail.com?subject=ENTR%20Lock">alexeym.bpsys@gmail.com</a></p>
@@ -469,9 +507,9 @@
     <button data-view="users" data-i18n="tabUsers"></button>
     <button data-view="settings" data-i18n="tabSettings"></button>
   </nav>
-
+  <label><span data-i18n="language"></span><select id="lang"></select></label>
 </aside>
 
-<script type="module" src="app.js?v=1.0.2"></script>
+<script type="module" src="app.js?v=1.0.3"></script>
 </body>
 </html>
