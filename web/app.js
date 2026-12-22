@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=1.5.1";
-import { applyDocument, t } from "./i18n.js?v=1.5.1";
+} from "./entr.js?v=1.5.2";
+import { applyDocument, t } from "./i18n.js?v=1.5.2";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "1.5.1";
+const APP_VERSION = "1.5.2";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -108,6 +108,17 @@ function saveCreds() {
 
 /** The lock that Unlock and Lock act on: the one the saved key belongs to. */
 const isLockInUse = (serial) => Boolean(serial && creds?.serial === serial);
+
+/** A lock already identified as not the saved key's: connecting to it could only say so again. */
+const isOtherLock = (serial) => Boolean(serial && creds?.serial && creds.serial !== serial);
+
+/** "in use", "no key" or "your key" for a saved lock; null when nothing is known about it. */
+function keyBadge(saved) {
+  if (!saved) return null;
+  const other = isOtherLock(saved.serial);
+  const text = isLockInUse(saved.serial) ? t("inUse") : other ? t("noKeyFor") : saved.keyFits ? t("yourKey") : null;
+  return text && Object.assign(document.createElement("span"), { className: other ? "badge muted" : "badge", textContent: text });
+}
 
 /** Top of the home page: which lock the buttons control, and with which key. */
 function renderUsing() {
@@ -220,6 +231,7 @@ async function pickDevice({ choose = false } = {}) {
     device = await navigator.bluetooth.requestDevice({ filters: [{ name: "E" }, { name: "entr" }, { namePrefix: "ENTR" }], ...optional });
   }
   log(`Selected device: ${device.name ?? "unnamed"}`);
+  setForgotten(device.id, false); // picked again: back in the lists
   if (FEATURES.remembered) rememberPermitted(device);
   return { device, fresh: true };
 }
@@ -256,7 +268,9 @@ async function describeLock(lock, info, { tryKey }) {
   return keyFits;
 }
 
+let detailsSerial = null; // lock shown in the details card
 function renderDetails(d) {
+  detailsSerial = d.serial;
   const yesNo = (v) => (v ? t("yes") : t("no"));
   const rows = [
     [t("dNick"), lockLabel({ nickname: d.nickname, serial: d.serial })],
@@ -308,13 +322,8 @@ function renderLocks() {
       const title = document.createElement("b");
       title.textContent = lockLabel(l);
       head.append(title);
-      const inUse = isLockInUse(l.serial);
-      if (inUse || l.keyFits) {
-        const badge = document.createElement("span");
-        badge.className = "badge";
-        badge.textContent = inUse ? t("inUse") : t("yourKey");
-        head.append(badge);
-      }
+      const badge = keyBadge(l);
+      if (badge) head.append(badge);
 
       const meta = document.createElement("div");
       meta.className = "lock-meta";
@@ -346,11 +355,10 @@ function renderLocks() {
         withLock(t("connecting"), async () => {}, { needCreds: Boolean(creds) });
       };
       const forget = Object.assign(document.createElement("button"), { textContent: t("forgetLock"), className: "small" });
-      forget.onclick = () => {
-        locks = locks.filter((x) => x.serial !== l.serial);
-        saveLocks();
-      };
-      row.append(name, ...(inUse ? [] : [connect]), forget); // Unlock and Lock already go to the lock in use
+      forget.dataset.lock = "";
+      forget.disabled = connect.disabled;
+      forget.onclick = () => forgetLock({ serial: l.serial, deviceId: l.deviceId, name: lockLabel(l) });
+      row.append(name, ...(isLockInUse(l.serial) || isOtherLock(l.serial) ? [] : [connect]), forget);
       li.append(head, meta, row);
       return li;
     }),
@@ -565,8 +573,41 @@ function bluetoothMembers() {
   return [...names].sort();
 }
 
+// Devices removed with Forget. Browsers without BluetoothDevice.forget() keep offering them on every visit.
+const FORGOTTEN_KEY = "entr.forgottenDevices";
+const forgottenIds = () => JSON.parse(localStorage.getItem(FORGOTTEN_KEY) || "[]");
+function setForgotten(id, on) {
+  if (DEMO || !id) return;
+  const rest = forgottenIds().filter((x) => x !== id);
+  localStorage.setItem(FORGOTTEN_KEY, JSON.stringify(on ? [...rest, id] : rest));
+}
+
+/** Remove a lock from the lists and stop following it. Nothing is sent to the lock; the key stays. */
+function forgetLock({ serial, deviceId, name }) {
+  if (busy) return;
+  if (isLockInUse(serial) && !confirm(t("forgetOwnConfirm", { name }))) return;
+  if (deviceId) {
+    const dev = permitted.get(deviceId);
+    setForgotten(deviceId, true);
+    watchers.get(deviceId)?.();
+    watchers.delete(deviceId);
+    for (const seen of [permitted, nearby, signals, lastHeard]) seen.delete(deviceId);
+    if (device?.id === deviceId) device = null;
+    // Chrome can also take back the site's permission for the device.
+    if (typeof dev?.forget === "function") Promise.resolve(dev.forget()).catch((err) => log(`Couldn't revoke the device permission: ${describeError(err)}`));
+  }
+  if (serial) {
+    locks = locks.filter((l) => l.serial !== serial);
+    if (detailsSerial === serial) $("lockDetails").hidden = true;
+  }
+  saveLocks();
+  renderNearby();
+  log(`Forgot ${name}`);
+  setMessage(t("lockForgotten", { name }));
+}
+
 function rememberPermitted(dev) {
-  if (!dev?.id || permitted.has(dev.id)) return;
+  if (!dev?.id || permitted.has(dev.id) || forgottenIds().includes(dev.id)) return;
   const watches = typeof dev.watchAdvertisements === "function";
   log(`Remembered ${dev.name ?? "device"}: advertisement watch ${watches ? "yes" : "no"}`);
   if (watches && !canWatch) {
@@ -585,6 +626,7 @@ function rememberPermitted(dev) {
 const WATCH_CYCLE_MS = 12000;
 const lastHeard = new Map(); // device id → time of its latest advertisement
 const firstEventLogged = new Set();
+const watchers = new Map(); // device id → stops following its advertisements
 
 function onAdvertisement(dev, e, source) {
   if (!firstEventLogged.has(dev.id)) {
@@ -621,10 +663,18 @@ navigator.bluetooth?.addEventListener?.("advertisementreceived", (e) => {
  */
 function watchSignal(dev) {
   if (typeof dev.watchAdvertisements !== "function") return;
-  dev.addEventListener("advertisementreceived", (e) => onAdvertisement(dev, e, "device"));
+  const onEvent = (e) => onAdvertisement(dev, e, "device");
+  dev.addEventListener("advertisementreceived", onEvent);
   let stop = null;
+  let stopped = false;
+  watchers.set(dev.id, () => {
+    stopped = true;
+    dev.removeEventListener("advertisementreceived", onEvent);
+    stop?.abort();
+  });
   let started = false;
   const start = async () => {
+    if (stopped) return false;
     stop = new AbortController();
     try {
       await dev.watchAdvertisements({ signal: stop.signal });
@@ -639,6 +689,7 @@ function watchSignal(dev) {
     return true;
   };
   const check = async () => {
+    if (stopped) return;
     if (document.visibilityState === "visible" && Date.now() - (lastHeard.get(dev.id) ?? 0) > WATCH_CYCLE_MS) {
       stop?.abort();
       await new Promise((r) => setTimeout(r, 1000));
@@ -683,8 +734,8 @@ function renderNearby() {
       left.append(title, sub);
       const badges = Object.assign(document.createElement("div"), { className: "badges" });
       if (index === 0 && n.rssi != null) badges.append(Object.assign(document.createElement("span"), { className: "badge", textContent: t("closest") }));
-      const inUse = isLockInUse(saved?.serial);
-      if (inUse || saved?.keyFits) badges.append(Object.assign(document.createElement("span"), { className: "badge", textContent: inUse ? t("inUse") : t("yourKey") }));
+      const badge = keyBadge(saved);
+      if (badge) badges.append(badge);
       const connect = Object.assign(document.createElement("button"), { textContent: t("connect") });
       connect.dataset.lock = "";
       connect.disabled = busy || document.body.classList.contains("no-bluetooth");
@@ -697,7 +748,17 @@ function renderNearby() {
       };
       // Badges sit under the name so a phone-width row keeps room for the name and the Connect button.
       if (badges.childElementCount) left.append(badges);
-      li.append(bars(n.rssi), left, ...(inUse ? [] : [connect])); // Unlock and Lock already go to the lock in use
+      const actions = Object.assign(document.createElement("div"), { className: "actions" });
+      // Connect only where it can tell something new; Forget for remembered locks, except the one in use (that's on the Locks page).
+      if (!isLockInUse(saved?.serial) && !isOtherLock(saved?.serial)) actions.append(connect);
+      if (!isLockInUse(saved?.serial) && (saved || permitted.has(n.deviceId))) {
+        const forget = Object.assign(document.createElement("button"), { textContent: t("forgetLock") });
+        forget.dataset.lock = "";
+        forget.disabled = busy;
+        forget.onclick = () => forgetLock({ serial: saved?.serial, deviceId: n.deviceId, name: title.textContent.replace(/[“”]/g, "") });
+        actions.append(forget);
+      }
+      li.append(bars(n.rssi), left, actions);
       return li;
     }),
   );

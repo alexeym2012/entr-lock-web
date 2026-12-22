@@ -91,6 +91,7 @@
     .lock-item.current { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
     .lock-head { display: flex; align-items: center; gap: 8px; }
     .badge { font-size: 12px; font-weight: 600; background: var(--accent); color: var(--accent-ink); border-radius: 999px; padding: 2px 8px; }
+    .badge.muted { background: none; color: var(--muted); border: 1px solid var(--line); }
     .lock-meta { font-size: 13px; color: var(--muted); display: grid; gap: 2px; overflow-wrap: anywhere; }
     .lock-item input { min-width: 0; }
     .lock-item .row > input { flex: 2; }
@@ -137,7 +138,8 @@
     .near-item .who { flex: 1; min-width: 0; display: grid; }
     .near-item .who small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
     .near-item .badges { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
-    .near-item button { flex: 0 0 auto; padding: 8px 12px; }
+    .near-item .actions { flex: 0 0 auto; display: grid; gap: 6px; }
+    .near-item button { padding: 8px 12px; }
     .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 18px; flex: 0 0 auto; }
     .bars i { width: 4px; background: var(--line); border-radius: 1px; }
     .bars i:nth-child(1) { height: 25%; } .bars i:nth-child(2) { height: 50%; } .bars i:nth-child(3) { height: 75%; } .bars i:nth-child(4) { height: 100%; }
@@ -433,6 +435,6 @@
 
 </aside>
 
-<script type="module" src="app.js?v=1.5.1"></script>
+<script type="module" src="app.js?v=1.5.2"></script>
 </body>
 </html>
