@@ -330,6 +330,18 @@ function decodeState(bits, battery, passcode) {
 // ---------- Bluetooth link ----------
 
 const CONNECT_TIMEOUT_MS = 20000;
+const FAST_DISCOVERY_MS = 4000;
+
+/** Remembers for a week that this browser can't list whole services, so that only one connection loses time on it. */
+const slowDiscovery = {
+  key: "entr.slowDiscovery",
+  get on() {
+    return Date.now() - Number(globalThis.localStorage?.getItem(this.key) ?? 0) < 7 * 24 * 3600 * 1000;
+  },
+  remember() {
+    globalThis.localStorage?.setItem(this.key, String(Date.now()));
+  },
+};
 
 const copyValue = (view) => new Uint8Array(view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength));
 
@@ -350,36 +362,111 @@ class Link {
 
   async open() {
     this.log("Connecting over Bluetooth…");
+    const steps = [];
+    let last = performance.now();
+    const step = (name) => {
+      const now = performance.now();
+      steps.push(`${name} ${Math.round(now - last)}`);
+      last = now;
+    };
     const server = await this.connectGatt();
-    const request = await server.getPrimaryService(GATT.request);
-    const response = await server.getPrimaryService(GATT.response);
-    this.out = await request.getCharacteristic(GATT.requestControl);
-    this.outData = await request.getCharacteristic(GATT.requestData);
-    this.in = await response.getCharacteristic(GATT.responseControl);
-    this.inData = await response.getCharacteristic(GATT.responseData);
+    step("link");
+    await this.discover(server);
+    step(`discovery (${this.discovery})`);
     this.in.addEventListener("characteristicvaluechanged", this.onControl);
     this.inData.addEventListener("characteristicvaluechanged", this.onData);
     this.device.addEventListener("gattserverdisconnected", this.onGone);
-    await this.in.startNotifications();
-    await this.inData.startNotifications();
+    await this.limit(this.in.startNotifications().then(() => this.inData.startNotifications()), CONNECT_TIMEOUT_MS, "notifications");
+    step("notifications");
+    this.log(`Connection steps, ms: ${steps.join(", ")}`);
   }
 
   /** Some browsers wait forever for a lock that's out of range: give up after a while. */
   async connectGatt() {
-    let timer;
-    const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => {
-        reject(new DOMException("the lock didn't answer the connection request", "NetworkError"));
+    try {
+      return await this.limit(this.device.gatt.connect(), CONNECT_TIMEOUT_MS, "the connection request");
+    } catch (err) {
+      if (err.timedOut) {
         try {
           this.device.gatt.disconnect(); // also cancels an attempt still in progress
         } catch {}
-      }, CONNECT_TIMEOUT_MS);
+      }
+      throw err;
+    }
+  }
+
+  /** Wait for a browser call, but not forever, and not after abort(). */
+  async limit(promise, ms, what) {
+    let timer;
+    const stop = new Promise((_, reject) => {
+      this.rejectStep = reject;
+      timer = setTimeout(() => reject(Object.assign(new DOMException(`the lock didn't answer ${what}`, "NetworkError"), { timedOut: true })), ms);
     });
+    if (this.aborted) this.rejectStep(new ProtocolError("the connection was dropped"));
     try {
-      return await Promise.race([this.device.gatt.connect(), timeout]);
+      return await Promise.race([promise, stop]);
     } finally {
       clearTimeout(timer);
+      this.rejectStep = null;
     }
+  }
+
+  /** Find the four characteristics. One by one takes over 2 s on iPhone, so ask for whole services at once. */
+  async discover(server) {
+    let quickFailed = false;
+    if (!slowDiscovery.on) {
+      try {
+        await this.limit(this.discoverAtOnce(server), FAST_DISCOVERY_MS, "the quick discovery");
+        this.discovery = "at once";
+        return;
+      } catch (err) {
+        if (this.aborted || !this.device.gatt.connected) throw err;
+        this.log(`Quick discovery failed (${err.message}); asking one by one`);
+        quickFailed = true;
+      }
+    }
+    await this.limit(this.discoverOneByOne(server), CONNECT_TIMEOUT_MS, "the discovery");
+    this.discovery = "one by one";
+    if (quickFailed) slowDiscovery.remember(); // the lock was reachable, so it's the browser
+  }
+
+  async discoverAtOnce(server) {
+    const find = async (serviceId, ...ids) => {
+      const service = await server.getPrimaryService(serviceId);
+      const all = await service.getCharacteristics();
+      return ids.map((id) => {
+        const found = all.find((c) => c.uuid.toLowerCase() === id.toLowerCase());
+        if (!found) throw new ProtocolError(`characteristic ${id} not listed`);
+        return found;
+      });
+    };
+    const [[out, outData], [input, inData]] = await Promise.all([
+      find(GATT.request, GATT.requestControl, GATT.requestData),
+      find(GATT.response, GATT.responseControl, GATT.responseData),
+    ]);
+    Object.assign(this, { out, outData, in: input, inData });
+  }
+
+  async discoverOneByOne(server) {
+    const request = await server.getPrimaryService(GATT.request);
+    const response = await server.getPrimaryService(GATT.response);
+    const out = await request.getCharacteristic(GATT.requestControl);
+    const outData = await request.getCharacteristic(GATT.requestData);
+    const input = await response.getCharacteristic(GATT.responseControl);
+    const inData = await response.getCharacteristic(GATT.responseData);
+    Object.assign(this, { out, outData, in: input, inData });
+  }
+
+  /** Drop the connection at any stage; whatever is waiting for it fails at once. */
+  abort() {
+    const gone = new ProtocolError("the connection was dropped");
+    this.aborted = true;
+    this.rejectStep?.(gone);
+    if (this.waiting.length) this.deliver(gone);
+    try {
+      this.close();
+      this.device.gatt.disconnect(); // also cancels an attempt still in progress
+    } catch {}
   }
 
   close() {
@@ -452,6 +539,10 @@ export class EntrSession {
 
   disconnect() {
     this.link.close();
+  }
+
+  abort() {
+    this.link.abort();
   }
 
   async readVersion() {

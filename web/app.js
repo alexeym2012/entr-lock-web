@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=2.0.7";
-import { applyDocument, t } from "./i18n.js?v=2.0.7";
+} from "./entr.js?v=2.0.8";
+import { applyDocument, t } from "./i18n.js?v=2.0.8";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "2.0.7";
+const APP_VERSION = "2.0.8";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -612,7 +612,9 @@ function keepScreenOn(on) {
   }
 }
 
-async function withLock(label, fn, { needCreds = true, admin = false, long = false, choose = false, auto = false } = {}) {
+const FULL_START_KEY = "entr.fullStart"; // set if a lock turns out to need version and serial number read first
+
+async function withLock(label, fn, { needCreds = true, admin = false, long = false, choose = false, auto = false, quick = false } = {}) {
   if (busy) return;
   autoReadDone = true; // any connection reads the status, so there's no need for another
   if (needCreds && !creds) {
@@ -626,10 +628,27 @@ async function withLock(label, fn, { needCreds = true, admin = false, long = fal
   try {
     const picked = DEMO ? { device: { name: "entr", id: "demo-device-1" }, fresh: false } : await pickDevice({ choose, label });
     lock = DEMO ? new DemoLock(log) : new EntrSession(picked.device, log);
+    const tapped = performance.now();
     await lock.connect();
-    const version = await lock.readVersion();
-    const sn = await lock.readSerial();
-    log(`Serial number: ${sn.serial} (${sn.firmware}), communication version ${version}`);
+    // The key's own remembered lock doesn't need to be asked who it is: only that lock can restore the key's session.
+    const known = quick && !DEMO && !picked.fresh && !target && !wantedDeviceId && creds?.serial ? findLock(creds.serial) : null;
+    let shortRefused = false;
+    let resumed = null; // { state } once the session is restored without asking
+    if (known?.deviceId && known.deviceId === picked.device.id && known.firmware && !localStorage.getItem(FULL_START_KEY)) {
+      try {
+        resumed = { state: await lock.resume(creds) };
+        if (!resumed.state) lock.state = known.lastState ?? null; // Unlock follows the auto-lock setting in it
+      } catch (err) {
+        shortRefused = err instanceof LockRefused;
+        log(`Short start failed (${describeError(err)}); starting in full`);
+        lock.disconnect();
+        lock = new EntrSession(picked.device, log);
+        await lock.connect();
+      }
+    }
+    const version = resumed ? known.version : await lock.readVersion();
+    const sn = resumed ? { serial: known.serial, firmware: known.firmware } : await lock.readSerial();
+    if (!resumed) log(`Serial number: ${sn.serial} (${sn.firmware}), communication version ${version}`);
     currentSerial = sn.serial;
     answered.set(picked.device.id, Date.now());
     const info = { serial: sn.serial, firmware: sn.firmware, version, btName: picked.device.name ?? "", deviceId: picked.device.id ?? "" };
@@ -672,9 +691,14 @@ async function withLock(label, fn, { needCreds = true, admin = false, long = fal
         device = null;
         throw new Error(t("wrongLock", { serial: sn.serial }));
       }
-      log("Restoring the session with the saved key…");
-      const st = await lock.resume(creds);
-      if (st) showStatus(st);
+      if (!resumed) {
+        log("Restoring the session with the saved key…");
+        resumed = { state: await lock.resume(creds) };
+        // The full start worked where the short one hadn't: this lock needs it.
+        if (shortRefused) localStorage.setItem(FULL_START_KEY, "1");
+      }
+      if (resumed.state) showStatus(resumed.state);
+      log(`Connected and ready after ${Math.round(performance.now() - tapped)} ms`);
     }
     await fn(lock, sn);
     // Link the key to this lock only after an encrypted command succeeded with it.
@@ -728,7 +752,7 @@ function readStatusOnOpen() {
   const dev = permitted.get(deviceId);
   if (!dev || (typeof dev.watchAdvertisements === "function" && !freshSignal(deviceId))) return;
   let ok = false;
-  const reading = withLock(t("autoReading"), async () => (ok = true), { auto: true }); // connecting reads the status
+  const reading = withLock(t("autoReading"), async () => (ok = true), { auto: true, quick: true }); // connecting reads the status
   autoRead = reading.finally(() => {
     autoRead = null;
     if (ok && !queued) setMessage("");
@@ -751,21 +775,24 @@ async function afterAutoRead(label, run) {
 
 // ---------- actions ----------
 
-$("open").onclick = () => afterAutoRead(t("unlocking"), () =>
+let tapAt = 0;
+const sinceTap = () => `${Math.round(performance.now() - tapAt)} ms after the tap`;
+
+$("open").onclick = () => (tapAt = performance.now()) && afterAutoRead(t("unlocking"), () =>
   withLock(t("unlocking"), async (lock) => {
     await lock.unlock(creds);
     setMessage(lock.state?.autoLock ? t("unlockedAuto") : t("unlockedMsg"), "ok");
-    log("Unlock confirmed");
+    log(`Unlock confirmed ${sinceTap()}`);
     await statusAfterMotor(lock);
-  }));
+  }, { quick: true }));
 
-$("close").onclick = () => afterAutoRead(t("locking"), () =>
+$("close").onclick = () => (tapAt = performance.now()) && afterAutoRead(t("locking"), () =>
   withLock(t("locking"), async (lock) => {
     await lock.lock(creds);
     setMessage(t("lockedMsg"), "ok");
-    log("Lock confirmed");
+    log(`Lock confirmed ${sinceTap()}`);
     await statusAfterMotor(lock);
-  }));
+  }, { quick: true }));
 
 $("refresh").onclick = () =>
   withLock(t("reading"), async (lock) => {
