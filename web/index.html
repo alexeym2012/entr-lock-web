@@ -67,7 +67,15 @@
     #message { min-height: 1.45em; margin: 0; font-weight: 600; }
     #message[data-kind="ok"] { color: var(--ok); }
     #message[data-kind="error"] { color: var(--warn); }
-    body.busy #message::after { content: " ⏳"; }
+    /* A moving stripe: something is going on, with no known end. */
+    .progress, body.busy #message::after {
+      display: block; height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--accent), var(--accent)) no-repeat var(--line);
+      background-size: 35% 100%; animation: slide 1.4s ease-in-out infinite alternate;
+    }
+    body.busy #message::after { content: ""; margin-top: 8px; }
+    .progress[hidden] { display: none; }
+    @keyframes slide { from { background-position: 0 0; } to { background-position: 100% 0; } }
+    @media (prefers-reduced-motion: reduce) { .progress, body.busy #message::after { animation: none; background-size: 100% 100%; } }
     details summary { cursor: pointer; font-weight: 600; }
     details[open] summary { margin-bottom: 12px; }
     label { display: grid; gap: 6px; font-size: 14px; color: var(--muted); margin-bottom: 12px; }
@@ -138,6 +146,9 @@
     .near-item .who { flex: 1; min-width: 0; display: grid; }
     .near-item .who small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
     .near-item .badges { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+    .near-item.unheard .who { opacity: .65; }
+    #nearbySearch { margin: 0 0 12px; }
+    #nearbySearch p { margin: 0 0 6px; }
     .near-item .actions { flex: 0 0 auto; display: grid; gap: 6px; }
     .near-item button { padding: 8px 12px; }
     .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 18px; flex: 0 0 auto; }
@@ -218,6 +229,10 @@
         <h2 data-i18n="nearbyTitle"></h2>
         <button id="scanBtn" data-i18n="scan"></button>
       </div>
+      <div id="nearbySearch" hidden>
+        <p class="hint" id="nearbySearchText" role="status"></p>
+        <div class="progress" role="progressbar" aria-labelledby="nearbySearchText"></div>
+      </div>
       <p class="hint" id="nearbyEmpty" data-i18n="nearbyHint"></p>
       <p class="hint" id="scanBroken" hidden><span data-i18n="scanUnsupported"></span> <button id="scanRetry" class="small" data-i18n="tryAgain"></button></p>
       <ul id="nearbyList"></ul>
@@ -256,6 +271,7 @@
     <p class="demo-only hint" data-i18n="demoKeys"></p>
     <div class="real-only">
       <p id="keyInfo"></p>
+      <label><span data-i18n="keyLockLabel"></span><select id="keyLock"></select></label>
       <label><span data-i18n="codeLabel"></span>
         <input id="keyCode" maxlength="6" autocomplete="off" spellcheck="false" data-i18n-placeholder="codePlaceholder">
       </label>
@@ -435,6 +451,6 @@
 
 </aside>
 
-<script type="module" src="app.js?v=1.5.2"></script>
+<script type="module" src="app.js?v=1.6.0"></script>
 </body>
 </html>
