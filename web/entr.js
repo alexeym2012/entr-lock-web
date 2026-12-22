@@ -782,23 +782,34 @@ export function readAdvertisement(event, { knownLock = false } = {}) {
  */
 function manufacturerBytes(md, companyId) {
   if (!md) return null;
+  // Not keyed by company at all: the raw field, with the company id (little-endian) in front or already removed.
+  const raw = rawBytes(md);
+  if (raw) {
+    if (raw.length > 2 && (raw[0] | (raw[1] << 8)) === companyId) return raw.subarray(2);
+    return companyId === MANUFACTURER_ID && raw[0] === 0xe7 ? raw : null;
+  }
   // Keys may be numbers, or decimal or hexadecimal strings ("360", "0168", "0x0168").
   const isCompany = (k) => Number(k) === companyId || (typeof k === "string" && /^(0x)?[0-9a-f]{4}$/i.test(k) && parseInt(k, 16) === companyId);
   const entries = typeof md.get === "function" ? [...md.entries()] : Object.entries(md);
   const value = entries.find(([k]) => isCompany(k))?.[1];
   if (value == null) return null;
-  if (value instanceof DataView) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
-  if (value instanceof ArrayBuffer) return new Uint8Array(value);
-  if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  const view = rawBytes(value);
+  if (view) return view;
   if (Array.isArray(value)) return Uint8Array.from(value);
   if (typeof value === "string" && /^([0-9a-f]{2})+$/i.test(value)) return fromHex(value);
   return null;
 }
 
+/** The bytes of a DataView, ArrayBuffer or typed array; null for anything else. */
+function rawBytes(value) {
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  return ArrayBuffer.isView(value) ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength) : null;
+}
+
 /** A short description of an advertisement event's shape, for diagnosing browser differences. */
 export function describeAdvertisement(event) {
   const md = event.manufacturerData;
-  const mdShape = !md ? "none" : typeof md.get === "function" ? `Map(${[...(md.keys?.() ?? [])].join(",")})` : `object(${Object.keys(md).join(",")})`;
+  const mdShape = !md ? "none" : typeof md.get === "function" ? `Map(${[...(md.keys?.() ?? [])].join(",")})` : rawBytes(md) ? `${md.constructor?.name} [${toHex(rawBytes(md))}]` : `${md.constructor?.name ?? typeof md}(${Object.getOwnPropertyNames(md).join(",")})`;
   const data = manufacturerBytes(md, MANUFACTURER_ID);
   return `name=${JSON.stringify(event.name ?? null)}, device=${event.device ? "yes" : "no"}, manufacturerData=${mdShape}${data ? ` [${toHex(data)}]` : ""}, uuids=${(event.uuids ?? []).length}`;
 }

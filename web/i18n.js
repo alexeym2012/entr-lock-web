@@ -58,6 +58,8 @@ const STRINGS = {
     },
     lockErrGeneric: "The lock refused the command ({code}).",
     connecting: "Connecting",
+    picking: "Pick a lock in the Bluetooth list.",
+    pickClosed: "No lock picked.",
     detailsTitle: "Lock details",
     dName: "Bluetooth name", dSerial: "Serial number", dType: "Lock type", dProtocol: "Protocol version",
     dSound: "Sound", dCode: "PIN code required", dChecked: "Checked",

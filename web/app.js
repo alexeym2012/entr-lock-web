@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=1.8.1";
-import { applyDocument, t } from "./i18n.js?v=1.8.1";
+} from "./entr.js?v=1.8.2";
+import { applyDocument, t } from "./i18n.js?v=1.8.2";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "1.8.1";
+const APP_VERSION = "1.8.2";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -28,6 +28,8 @@ const ACTIVE_KEY = "entr.active";
 let activeSerial = creds?.serial ?? (DEMO ? null : localStorage.getItem(ACTIVE_KEY));
 let device = null;
 let busy = false;
+let picking = false; // busy, but only waiting for the browser's Bluetooth list: controls stay enabled
+const locked = () => busy && !picking;
 let currentSerial = null; // serial of the lock in the current or last connection
 let target = null; // saved lock the user asked to connect to, checked after the Bluetooth dialog
 
@@ -104,9 +106,9 @@ function disableBluetoothControls() {
 
 function setBusy(on) {
   busy = on;
-  document.body.classList.toggle("busy", on);
+  document.body.classList.toggle("busy", locked());
   const off = document.body.classList.contains("no-bluetooth");
-  for (const b of document.querySelectorAll("button[data-lock]")) b.disabled = on || off;
+  for (const b of document.querySelectorAll("button[data-lock]")) b.disabled = locked() || off;
 }
 
 /**
@@ -232,15 +234,15 @@ function lockButton(saved, connect) {
   button.dataset.lock = "";
   if (hasKey(saved?.serial)) {
     button.textContent = t("useKey");
-    button.disabled = busy;
+    button.disabled = locked();
     button.onclick = () => activateLock(saved);
   } else if (saved && !(creds && !creds.serial)) {
     button.textContent = t("addKey");
-    button.disabled = busy;
+    button.disabled = locked();
     button.onclick = () => openKeysFor(saved);
   } else {
     button.textContent = t("connect");
-    button.disabled = busy || document.body.classList.contains("no-bluetooth");
+    button.disabled = locked() || document.body.classList.contains("no-bluetooth");
     button.onclick = connect;
   }
   return button;
@@ -348,7 +350,7 @@ function describeError(err) {
 
 function humanError(err) {
   if (!(err instanceof Error) && (typeof err === "number" || typeof err === "string")) return t("errBrowserCode", { code: String(err) });
-  if (err?.name === "NotFoundError") return t("errNotFound");
+  if (err?.name === "NotFoundError") return /was closed/.test(err.message) ? t("pickClosed") : t("errNotFound");
   if (err?.name === "NetworkError") return t("errNetwork");
   if (err?.name === "SecurityError") return t("errSecurity");
   if (err instanceof LockRefused) {
@@ -360,8 +362,71 @@ function humanError(err) {
 
 // ---------- lock session ----------
 
+/** Open the browser's Bluetooth list and return the device picked there. */
+async function askForDevice() {
+  const showAll = new URLSearchParams(location.search).has("all"); // diagnostics: list every nearby device
+  const optional = { optionalServices: [GATT.request, GATT.response, GATT.firmware] };
+  try {
+    return await navigator.bluetooth.requestDevice({
+      ...(showAll ? { acceptAllDevices: true } : { filters: chooserFilters() }),
+      ...optional,
+      optionalManufacturerData: [MANUFACTURER_ID],
+    });
+  } catch (err) {
+    // The user closed the dialog or nothing was found: nothing to retry.
+    if (err?.name === "NotFoundError" || err?.name === "SecurityError") throw err;
+    // Some browsers (seen in Bluefy on iPhone) reject filters they don't support with a bare code.
+    log(`Bluetooth dialog failed (${describeError(err)}); retrying with name filters only`, "error");
+    const byName = { filters: [{ name: "E" }, { name: "entr" }, { namePrefix: "ENTR" }], ...optional };
+    try {
+      // Without optionalManufacturerData the browser leaves the lock's name out of its advertisements.
+      return await navigator.bluetooth.requestDevice({ ...byName, optionalManufacturerData: [MANUFACTURER_ID] });
+    } catch (again) {
+      if (again?.name === "NotFoundError" || again?.name === "SecurityError") throw again;
+      log(`Asking for manufacturer data failed too (${describeError(again)}); retrying without it`, "error");
+      return await navigator.bluetooth.requestDevice(byName);
+    }
+  }
+}
+
+/**
+ * Wait for the Bluetooth list. Some browsers (Bluefy) never say that it was cancelled, but the list covers the page:
+ * a touch on the page means it's gone. The controls stay usable meanwhile, so that touch also does its job.
+ */
+async function untilTouched(picked, label) {
+  let closed = false;
+  let onTouch;
+  const touched = new Promise((_, reject) => {
+    onTouch = () => {
+      closed = true;
+      reject(new DOMException("The Bluetooth list was closed", "NotFoundError"));
+    };
+  });
+  picked.then((dev) => {
+    if (!closed) return;
+    // Picked after all: list it, without connecting behind the user's back.
+    log(`Late choice in the Bluetooth list: ${dev.name ?? "unnamed"}`);
+    setForgotten(dev.id, false);
+    if (FEATURES.remembered) rememberPermitted(dev);
+  }, () => {});
+  const events = ["pointerdown", "keydown"];
+  for (const type of events) document.addEventListener(type, onTouch, { capture: true });
+  picking = true;
+  setBusy(true);
+  setMessage(t("picking"));
+  try {
+    const dev = await Promise.race([picked, touched]);
+    setMessage(`${label}…`);
+    return dev;
+  } finally {
+    for (const type of events) document.removeEventListener(type, onTouch, { capture: true });
+    picking = false;
+    setBusy(true); // withLock clears it
+  }
+}
+
 /** Returns { device, fresh }; `fresh` means the user just picked it in Chrome's Bluetooth dialog. */
-async function pickDevice({ choose = false } = {}) {
+async function pickDevice({ choose = false, label = "" } = {}) {
   if (choose) {
     // The user asked for the Bluetooth list: never answer with a remembered lock instead.
     device = null;
@@ -381,29 +446,7 @@ async function pickDevice({ choose = false } = {}) {
     log(`Using remembered device for ${lockLabel(keyLock)}`);
     return { device, fresh: false };
   }
-  const showAll = new URLSearchParams(location.search).has("all"); // diagnostics: list every nearby device
-  const optional = { optionalServices: [GATT.request, GATT.response, GATT.firmware] };
-  try {
-    device = await navigator.bluetooth.requestDevice({
-      ...(showAll ? { acceptAllDevices: true } : { filters: chooserFilters() }),
-      ...optional,
-      optionalManufacturerData: [MANUFACTURER_ID],
-    });
-  } catch (err) {
-    // The user closed the dialog or nothing was found: nothing to retry.
-    if (err?.name === "NotFoundError" || err?.name === "SecurityError") throw err;
-    // Some browsers (seen in Bluefy on iPhone) reject filters they don't support with a bare code.
-    log(`Bluetooth dialog failed (${describeError(err)}); retrying with name filters only`, "error");
-    const byName = { filters: [{ name: "E" }, { name: "entr" }, { namePrefix: "ENTR" }], ...optional };
-    try {
-      // Without optionalManufacturerData the browser leaves the lock's name out of its advertisements.
-      device = await navigator.bluetooth.requestDevice({ ...byName, optionalManufacturerData: [MANUFACTURER_ID] });
-    } catch (again) {
-      if (again?.name === "NotFoundError" || again?.name === "SecurityError") throw again;
-      log(`Asking for manufacturer data failed too (${describeError(again)}); retrying without it`, "error");
-      device = await navigator.bluetooth.requestDevice(byName);
-    }
-  }
+  device = await untilTouched(askForDevice(), label);
   log(`Selected device: ${device.name ?? "unnamed"}`);
   setForgotten(device.id, false); // picked again: back in the lists
   if (FEATURES.remembered) {
@@ -538,7 +581,7 @@ function renderLocks() {
       });
       const forget = Object.assign(document.createElement("button"), { textContent: t("forgetLock"), className: "small" });
       forget.dataset.lock = "";
-      forget.disabled = busy;
+      forget.disabled = locked();
       forget.onclick = () => forgetLock({ serial: l.serial, deviceId: l.deviceId, name: lockLabel(l) });
       row.append(name, ...(action ? [action] : []), forget);
       li.append(head, meta, row);
@@ -575,7 +618,7 @@ async function withLock(label, fn, { needCreds = true, admin = false, long = fal
   setMessage(`${label}…`);
   let lock;
   try {
-    const picked = DEMO ? { device: { name: "entr", id: "demo-device-1" }, fresh: false } : await pickDevice({ choose });
+    const picked = DEMO ? { device: { name: "entr", id: "demo-device-1" }, fresh: false } : await pickDevice({ choose, label });
     lock = DEMO ? new DemoLock(log) : new EntrSession(picked.device, log);
     await lock.connect();
     const version = await lock.readVersion();
@@ -648,7 +691,7 @@ async function withLock(label, fn, { needCreds = true, admin = false, long = fal
     const own = creds?.serial && findLock(creds.serial)?.deviceId;
     if (own && permitted.has(own) && device?.id !== own) device = null;
     log(`Error: ${describeError(err)}`, "error");
-    setMessage(humanError(err), "error");
+    setMessage(humanError(err), err?.name === "NotFoundError" ? "info" : "error");
   } finally {
     target = null;
     wantedDeviceId = null;
@@ -1030,7 +1073,7 @@ function renderNearby() {
       if (!(isLockInUse(saved?.serial) && creds) && (saved || permitted.has(n.deviceId))) {
         const forget = Object.assign(document.createElement("button"), { textContent: t("forgetLock") });
         forget.dataset.lock = "";
-        forget.disabled = busy;
+        forget.disabled = locked();
         forget.onclick = () => forgetLock({ serial: saved?.serial, deviceId: n.deviceId, name: title.textContent.replace(/[“”]/g, "") });
         actions.append(forget);
       }
@@ -1306,7 +1349,7 @@ function renderUsers() {
       return li;
     }),
   );
-  for (const b of $("userList").querySelectorAll("button")) b.disabled = busy;
+  for (const b of $("userList").querySelectorAll("button")) b.disabled = locked();
 }
 
 async function refreshUsers(lock, code) {
