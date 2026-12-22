@@ -368,6 +368,7 @@ class Link {
   async connectGatt() {
     let timer;
     const timeout = new Promise((_, reject) => {
+      this.rejectConnect = reject;
       timer = setTimeout(() => {
         reject(new DOMException("the lock didn't answer the connection request", "NetworkError"));
         try {
@@ -379,7 +380,19 @@ class Link {
       return await Promise.race([this.device.gatt.connect(), timeout]);
     } finally {
       clearTimeout(timer);
+      this.rejectConnect = null;
     }
+  }
+
+  /** Drop the connection at any stage; whatever is waiting for it fails at once. */
+  abort() {
+    const gone = new ProtocolError("the connection was dropped");
+    this.rejectConnect?.(gone);
+    if (this.waiting.length) this.deliver(gone);
+    try {
+      this.close();
+      this.device.gatt.disconnect(); // also cancels an attempt still in progress
+    } catch {}
   }
 
   close() {
@@ -452,6 +465,10 @@ export class EntrSession {
 
   disconnect() {
     this.link.close();
+  }
+
+  abort() {
+    this.link.abort();
   }
 
   async readVersion() {
