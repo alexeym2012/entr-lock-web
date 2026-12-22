@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=2.0.1";
-import { applyDocument, t } from "./i18n.js?v=2.0.1";
+} from "./entr.js?v=2.0.2";
+import { applyDocument, t } from "./i18n.js?v=2.0.2";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "2.0.1";
+const APP_VERSION = "2.0.2";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -876,7 +876,10 @@ async function connectDoor(d) {
       if (sn.serial !== serial) throw Object.assign(new Error(t("wrongLock", { serial: sn.serial })), { final: true });
       updateLock(serial, { version, firmware: sn.firmware, lastSeen: Date.now() });
     }
-    return { state: await d.session.resume(d.key) };
+    const resuming = performance.now();
+    const state = await d.session.resume(d.key);
+    log(`Encrypted session restored in ${Math.round(performance.now() - resuming)} ms`);
+    return { state };
   };
   // This device already answered with this serial number, and only the right lock can restore the key's session,
   // so asking for version and serial number again would only cost time.
@@ -914,6 +917,7 @@ async function serveDoor(d) {
     const { command } = d;
     if (command) {
       const { run, done, moves, log: what } = DOOR_COMMANDS[command.name];
+      const sent = performance.now();
       try {
         await run(d.session, d.key);
       } catch (err) {
@@ -922,7 +926,7 @@ async function serveDoor(d) {
         continue;
       }
       refusals = 0;
-      log(`${what} confirmed ${Math.round(performance.now() - command.at)} ms after the tap`);
+      log(`${what} confirmed ${Math.round(performance.now() - command.at)} ms after the tap (the lock took ${Math.round(performance.now() - sent)} ms)`);
       if (d.command === command) {
         d.command = null;
         setMessage(done(d.session), "ok");

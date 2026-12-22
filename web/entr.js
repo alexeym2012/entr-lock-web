@@ -350,18 +350,30 @@ class Link {
 
   async open() {
     this.log("Connecting over Bluetooth…");
+    const steps = [];
+    let last = performance.now();
+    const step = (name) => {
+      const now = performance.now();
+      steps.push(`${name} ${Math.round(now - last)}`);
+      last = now;
+    };
     const server = await this.connectGatt();
+    step("link");
     const request = await server.getPrimaryService(GATT.request);
     const response = await server.getPrimaryService(GATT.response);
+    step("services");
     this.out = await request.getCharacteristic(GATT.requestControl);
     this.outData = await request.getCharacteristic(GATT.requestData);
     this.in = await response.getCharacteristic(GATT.responseControl);
     this.inData = await response.getCharacteristic(GATT.responseData);
+    step("characteristics");
     this.in.addEventListener("characteristicvaluechanged", this.onControl);
     this.inData.addEventListener("characteristicvaluechanged", this.onData);
     this.device.addEventListener("gattserverdisconnected", this.onGone);
     await this.in.startNotifications();
     await this.inData.startNotifications();
+    step("notifications");
+    this.log(`Connection steps, ms: ${steps.join(", ")}`);
   }
 
   /** Some browsers wait forever for a lock that's out of range: give up after a while. */
