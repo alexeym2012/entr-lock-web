@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=1.5.0";
-import { applyDocument, t } from "./i18n.js?v=1.5.0";
+} from "./entr.js?v=1.5.1";
+import { applyDocument, t } from "./i18n.js?v=1.5.1";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "1.5.0";
+const APP_VERSION = "1.5.1";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -184,7 +184,12 @@ function humanError(err) {
 // ---------- lock session ----------
 
 /** Returns { device, fresh }; `fresh` means the user just picked it in Chrome's Bluetooth dialog. */
-async function pickDevice() {
+async function pickDevice({ choose = false } = {}) {
+  if (choose) {
+    // The user asked for the Bluetooth list: never answer with a remembered lock instead.
+    device = null;
+    preselected = null;
+  }
   if (preselected) {
     device = preselected;
     preselected = null;
@@ -193,7 +198,7 @@ async function pickDevice() {
   }
   if (device) return { device, fresh: false };
   // The key's lock was connected before and the browser remembers it: no dialog needed.
-  const keyLock = creds?.serial && !target && !wantedDeviceId ? findLock(creds.serial) : null;
+  const keyLock = !choose && creds?.serial && !target && !wantedDeviceId ? findLock(creds.serial) : null;
   if (keyLock && permitted.has(keyLock.deviceId)) {
     device = permitted.get(keyLock.deviceId);
     log(`Using remembered device for ${lockLabel(keyLock)}`);
@@ -369,7 +374,7 @@ function keepScreenOn(on) {
   }
 }
 
-async function withLock(label, fn, { needCreds = true, admin = false, long = false } = {}) {
+async function withLock(label, fn, { needCreds = true, admin = false, long = false, choose = false } = {}) {
   if (busy) return;
   if (needCreds && !creds) {
     setMessage(t("needKey"), "error");
@@ -380,7 +385,7 @@ async function withLock(label, fn, { needCreds = true, admin = false, long = fal
   setMessage(`${label}…`);
   let lock;
   try {
-    const picked = DEMO ? { device: { name: "entr", id: "demo-device-1" }, fresh: false } : await pickDevice();
+    const picked = DEMO ? { device: { name: "entr", id: "demo-device-1" }, fresh: false } : await pickDevice({ choose });
     lock = DEMO ? new DemoLock(log) : new EntrSession(picked.device, log);
     await lock.connect();
     const version = await lock.readVersion();
@@ -409,7 +414,9 @@ async function withLock(label, fn, { needCreds = true, admin = false, long = fal
       }
       if (needCreds) {
         if (!ok) device = null; // not usable with this key: offer the dialog again next time
-        if (!pickedOther) setMessage(ok ? t("lockPicked", { name: lockLabel(findLock(sn.serial)) }) : t("lockPickedNoKey"), ok ? "ok" : "error");
+        const notYours = !ok && creds.serial && creds.serial !== sn.serial;
+        if (notYours && !pickedOther) setMessage(t("lockAddedNotYours", { name: lockLabel(findLock(sn.serial)) }));
+        else if (!pickedOther) setMessage(ok ? t("lockPicked", { name: lockLabel(findLock(sn.serial)) }) : t("lockPickedNoKey"), ok ? "ok" : "error");
         return;
       }
     }
@@ -440,9 +447,14 @@ async function withLock(label, fn, { needCreds = true, admin = false, long = fal
       renderSettingsAccess();
     }
     if (needCreds && creds && !creds.serial) device = null; // maybe a neighbour's lock: offer the chooser again
+    // Another lock didn't answer: the next command goes to the key's own lock, not to that one again.
+    const own = creds?.serial && findLock(creds.serial)?.deviceId;
+    if (own && permitted.has(own) && device?.id !== own) device = null;
     log(`Error: ${describeError(err)}`, "error");
     setMessage(humanError(err), "error");
   } finally {
+    target = null;
+    wantedDeviceId = null;
     try {
       lock?.disconnect();
     } catch {}
@@ -487,7 +499,7 @@ $("pick").onclick = $("findNew").onclick = () => {
   device = null;
   target = null;
   // With a key, a freshly picked lock gets its own message; without one, say what to do next.
-  withLock(t("connecting"), async () => setMessage(t("lockFoundNoKey"), "ok"), { needCreds: Boolean(creds) });
+  withLock(t("connecting"), async () => setMessage(t("lockFoundNoKey"), "ok"), { needCreds: Boolean(creds), choose: true });
 };
 
 $("activate").onclick = () => {

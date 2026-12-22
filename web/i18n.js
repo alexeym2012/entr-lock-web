@@ -62,6 +62,7 @@ const STRINGS = {
     lockFoundNoKey: "Lock found. To control it, add a key: Menu ☰ → Keys (activation code from the ENTR app).",
     lockPicked: "“{name}” is ready: your key works with it. Tap Unlock or Lock.",
     lockPickedNoKey: "This lock can't be controlled with your key. See the details below; tap again to pick another lock.",
+    lockAddedNotYours: "“{name}” is now in your list, but your key doesn't work with it. Unlock and Lock still control your own lock.",
     locksTitle: "Locks",
     locksEmpty: "No locks yet. Tap “Choose another lock” to connect to one; it will be remembered here.",
     locksHint: "Chrome still asks you to pick the lock in its Bluetooth dialog; after that the app checks it's the one you meant.",
