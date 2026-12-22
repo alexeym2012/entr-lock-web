@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=1.6.2";
-import { applyDocument, t } from "./i18n.js?v=1.6.2";
+} from "./entr.js?v=1.7.0";
+import { applyDocument, t } from "./i18n.js?v=1.7.0";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "1.6.2";
+const APP_VERSION = "1.7.0";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -23,6 +23,9 @@ if (creds?.serial) {
   keys[creds.serial] = creds;
   if (!DEMO) localStorage.setItem(KEYS_KEY, JSON.stringify(keys));
 }
+// The active lock, even when there's no key for it (then the controls are off). With a linked key it's the key's lock.
+const ACTIVE_KEY = "entr.active";
+let activeSerial = creds?.serial ?? (DEMO ? null : localStorage.getItem(ACTIVE_KEY));
 let device = null;
 let busy = false;
 let currentSerial = null; // serial of the lock in the current or last connection
@@ -107,22 +110,23 @@ function setBusy(on) {
 }
 
 /**
- * Put a key in use (null: none). Everything read or typed for the previous lock is dropped, so its users,
+ * Make a lock active with its key (null: a lock there's no key for, or none). Everything read or typed for the previous lock is dropped, so its users,
  * passwords, name or status can't be shown for, or sent to, another lock.
  */
-function setKey(next) {
-  const switched = creds !== next;
+function setKey(next, serial = next?.serial ?? null) {
+  const switched = creds !== next || activeSerial !== serial;
   creds = next;
+  activeSerial = serial;
   if (switched) {
     device = null;
-    currentSerial = creds?.serial ?? null;
+    currentSerial = activeSerial;
     users = [];
     renderUsers();
     adminFailures = 0;
     for (const id of ["newAdmin1", "newAdmin2", "newMaster1", "newMaster2", "resetConfirm", "setLockName"]) $(id).value = "";
     for (const input of document.querySelectorAll(".admin-code")) input.value = "";
     $("newCode").hidden = true;
-    const lock = findLock(creds?.serial);
+    const lock = findLock(activeSerial);
     const last = lock?.lastState && lock.lastStateAt ? { st: lock.lastState, when: lock.lastStateAt } : null;
     if (!DEMO) {
       if (last) localStorage.setItem(STATUS_KEY, JSON.stringify(last));
@@ -145,7 +149,7 @@ function dropKey() {
     delete keys[creds.serial];
     if (!DEMO) localStorage.setItem(KEYS_KEY, JSON.stringify(keys));
   }
-  setKey(null);
+  setKey(null, findLock(creds?.serial)?.serial ?? null); // the lock stays active, now without a key
 }
 
 function clearStatus() {
@@ -160,8 +164,13 @@ const roleName = (role) => t(`roles.${role}`) || `role ${role}`;
 
 function saveCreds() {
   if (!DEMO) keys = storedKeys(); // another tab may have added a key
-  if (creds?.serial) keys[creds.serial] = creds;
+  if (creds?.serial) {
+    keys[creds.serial] = creds;
+    activeSerial = creds.serial;
+  }
   if (!DEMO) {
+    if (activeSerial) localStorage.setItem(ACTIVE_KEY, activeSerial);
+    else localStorage.removeItem(ACTIVE_KEY);
     localStorage.setItem(KEYS_KEY, JSON.stringify(keys));
     if (creds) localStorage.setItem(CREDS_KEY, JSON.stringify(creds));
     else localStorage.removeItem(CREDS_KEY);
@@ -169,8 +178,8 @@ function saveCreds() {
   renderKey();
 }
 
-/** The lock that Unlock and Lock act on: the one the saved key belongs to. */
-const isLockInUse = (serial) => Boolean(serial && creds?.serial === serial);
+/** The active lock: with a key, it's the one Unlock and Lock act on. */
+const isLockInUse = (serial) => Boolean(serial && activeSerial === serial);
 
 const hasKey = (serial) => Boolean(serial && keys[serial]);
 
@@ -178,34 +187,56 @@ const hasKey = (serial) => Boolean(serial && keys[serial]);
 function keyBadge(saved) {
   if (!saved || (creds && !creds.serial && !hasKey(saved.serial))) return null; // an unlinked key may still fit
   const none = !hasKey(saved.serial);
-  const text = isLockInUse(saved.serial) ? t("inUse") : none ? t("noKeyFor") : t("yourKey");
+  const text = none ? t("noKeyFor") : isLockInUse(saved.serial) ? t("inUse") : t("yourKey");
   return Object.assign(document.createElement("span"), { className: none ? "badge muted" : "badge", textContent: text });
+}
+
+/** Make a saved lock the active one. With its key, also connect and read its status. */
+function activateLock(saved) {
+  if (busy || isLockInUse(saved.serial)) return;
+  if (creds && !creds.serial && !confirm(t("replaceUnlinked"))) return;
+  const name = lockLabel(saved);
+  setKey(keys[saved.serial] ?? null, saved.serial);
+  $("lockDetails").hidden = true; // it may describe another lock
+  showView("home");
+  log(`Active lock: ${name} (${creds ? "with a key" : "no key"})`);
+  if (!creds) return setMessage(t("selectedNoKey", { name }));
+  const done = () => setMessage(t("nowUsing", { name, key: keyHolder(creds) }), "ok");
+  if (document.body.classList.contains("no-bluetooth")) return done();
+  withLock(t("connecting"), async () => done()); // reading the status is part of connecting
+}
+
+/** The Keys page, ready to add a key for this lock. */
+function openKeysFor(saved) {
+  showView("keys");
+  $("keyLock").value = saved.serial;
+  $("keyCode").value = "";
+  setMessage(t("addKeyFor", { name: lockLabel(saved) }));
+  $("keyCode").focus();
+}
+
+/** After identifying a lock while no key is in use: make it the active one, with its key if there is one. */
+async function activateFound(lock, sn) {
+  setKey(keys[sn.serial] ?? null, sn.serial);
+  if (!creds) return setMessage(t("lockFoundNoKey"), "ok");
+  const st = await lock.resume(creds);
+  if (st) showStatus(st);
+  setMessage(t("lockPicked", { name: lockLabel(findLock(sn.serial)) }), "ok");
 }
 
 /** The button that fits a lock: Connect to find out what it is, Use its saved key, or Add key. None for the lock in use. */
 function lockButton(saved, connect) {
-  if (isLockInUse(saved?.serial)) return null;
+  if (isLockInUse(saved?.serial) && creds) return null;
   const button = document.createElement("button");
   button.dataset.lock = "";
   if (hasKey(saved?.serial)) {
     button.textContent = t("useKey");
     button.disabled = busy;
-    button.onclick = () => {
-      if (busy || (creds && !creds.serial && !confirm(t("replaceUnlinked")))) return;
-      setKey(keys[saved.serial]);
-      showView("home");
-      setMessage(t("nowUsing", { name: lockLabel(saved), key: keyHolder(creds) }), "ok");
-    };
+    button.onclick = () => activateLock(saved);
   } else if (saved && !(creds && !creds.serial)) {
     button.textContent = t("addKey");
     button.disabled = busy;
-    button.onclick = () => {
-      showView("keys");
-      $("keyLock").value = saved.serial;
-      $("keyCode").value = "";
-      setMessage(t("addKeyFor", { name: lockLabel(saved) }));
-      $("keyCode").focus();
-    };
+    button.onclick = () => openKeysFor(saved);
   } else {
     button.textContent = t("connect");
     button.disabled = busy || document.body.classList.contains("no-bluetooth");
@@ -246,13 +277,19 @@ function keyDestination() {
 
 /** Top of the home page: which lock the buttons control, and with which key. */
 function renderUsing() {
-  $("using").hidden = !creds;
-  if (!creds) return;
-  const { serial, role } = creds;
+  const serial = creds ? creds.serial : activeSerial;
   const saved = findLock(serial);
+  $("using").hidden = !creds && !saved;
+  if ($("using").hidden) return;
   $("useLock").textContent = serial ? lockLabel(saved ?? { serial }) : t("lockNotLinked");
   const signal = saved && canWatch ? (isSearching(saved.deviceId) ? t("listening") : signalText(saved.deviceId)) : null;
   $("useLockSub").textContent = serial ? [serial, signal].filter(Boolean).join("\n") : t("lockNotLinkedHint");
+  if (!creds) {
+    $("useKey").textContent = t("noKeyHere");
+    $("useKeySub").textContent = t("noKeyHereHint");
+    return;
+  }
+  const { role } = creds;
   $("useKey").textContent = keyHolder(creds) || "—";
   const can = t(`roleCan.${role}`);
   $("useKeySub").textContent = can === `roleCan.${role}` ? roleName(role) : can;
@@ -269,6 +306,8 @@ function renderKey() {
   $("forget").hidden = !has;
   $("controls").classList.toggle("disabled", !has);
   $("noKeyBanner").hidden = has || DEMO;
+  const active = findLock(activeSerial);
+  $("noKeyText").textContent = active ? t("noKeyForLock", { name: lockLabel(active) }) : Object.keys(keys).length ? t("noKeyInUse") : t("noKeyBanner");
   renderUsersAccess();
   renderSettingsAccess();
   $("menuDot").hidden = has || DEMO;
@@ -450,12 +489,13 @@ function renderLocks() {
   renderUsing();
   renderKeyLocks();
   const list = $("lockList");
+  if (list.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return; // a nickname is being typed
   $("locksEmpty").hidden = locks.length > 0;
   list.replaceChildren(
     ...locks.map((l) => {
       const li = document.createElement("li");
       li.className = "lock-item";
-      if (l.serial === currentSerial) li.classList.add("current");
+      if (isLockInUse(l.serial)) li.classList.add("current");
 
       const head = document.createElement("div");
       head.className = "lock-head";
@@ -484,6 +524,7 @@ function renderLocks() {
       const name = Object.assign(document.createElement("input"), { value: l.nickname || "", placeholder: t("lockNamePlaceholder") });
       name.setAttribute("aria-label", t("lockNamePlaceholder"));
       name.onchange = () => updateLock(l.serial, { nickname: name.value.trim() });
+      name.onblur = scheduleRender;
       const action = lockButton(l, () => {
         showView("home");
         target = l;
@@ -650,7 +691,7 @@ $("pick").onclick = $("findNew").onclick = () => {
   device = null;
   target = null;
   // With a key, a freshly picked lock gets its own message; without one, say what to do next.
-  withLock(t("connecting"), async () => setMessage(t("lockFoundNoKey"), "ok"), { needCreds: Boolean(creds), choose: true });
+  withLock(t("connecting"), creds ? async () => {} : activateFound, { needCreds: Boolean(creds), choose: true });
 };
 
 $("activate").onclick = () => {
@@ -728,7 +769,7 @@ function setForgotten(id, on) {
 /** Remove a lock from the lists and stop following it. Nothing is sent to the lock; the key stays. */
 function forgetLock({ serial, deviceId, name }) {
   if (busy) return;
-  if (isLockInUse(serial) && !confirm(t("forgetOwnConfirm", { name }))) return;
+  if (isLockInUse(serial) && creds && !confirm(t("forgetOwnConfirm", { name }))) return;
   if (deviceId) {
     const dev = permitted.get(deviceId);
     setForgotten(deviceId, true);
@@ -742,6 +783,7 @@ function forgetLock({ serial, deviceId, name }) {
   if (serial) {
     locks = locks.filter((l) => l.serial !== serial);
     if (detailsSerial === serial) $("lockDetails").hidden = true;
+    if (isLockInUse(serial) && !creds) setKey(null);
   }
   saveLocks();
   renderNearby();
@@ -858,12 +900,19 @@ function watchSignal(dev) {
   start().then((ok) => ok && setTimeout(check, WATCH_CYCLE_MS));
 }
 
+// Rebuilding a list between touching and releasing a row would swallow the tap: wait until it's over.
+let touchedAt = 0;
+for (const id of ["nearbyList", "lockList"]) $(id).addEventListener("pointerdown", () => (touchedAt = Date.now()));
+
+let naming = null; // serial number of the lock whose nickname is being typed in the nearby list
+
 let renderPending = false;
 function scheduleRender() {
   if (renderPending) return;
   renderPending = true;
   setTimeout(() => {
     renderPending = false;
+    if (Date.now() - touchedAt < 700) return scheduleRender();
     renderNearby();
     renderLocks();
   }, 1000);
@@ -879,6 +928,7 @@ function renderNearbySearch() {
 
 function renderNearby() {
   renderNearbySearch();
+  if (naming) return; // keep the field and the keyboard; the list catches up afterwards
   const items = [...nearby.values()].sort((a, b) => (b.rssi ?? -999) - (a.rssi ?? -999));
   // Known locks are listed right away, before their first signal: the one in use first.
   const unheard = [...permitted.values()]
@@ -890,6 +940,7 @@ function renderNearby() {
     ...items.map((n, index) => {
       const saved = savedByDevice(n.deviceId);
       const li = Object.assign(document.createElement("li"), { className: n.unheard ? "near-item unheard" : "near-item" });
+      if (isLockInUse(saved?.serial)) li.classList.add("current");
       const left = Object.assign(document.createElement("div"), { className: "who" });
       const title = document.createElement("b");
       // Same naming everywhere: your nickname, else the name the lock advertises.
@@ -909,19 +960,47 @@ function renderNearby() {
       if (index === 0 && n.rssi != null) badges.append(Object.assign(document.createElement("span"), { className: "badge", textContent: t("closest") }));
       const badge = keyBadge(saved);
       if (badge) badges.append(badge);
-      const action = lockButton(saved, () => {
+      const connect = () => {
         target = saved ?? null;
         device = null;
         preselected = permitted.get(n.deviceId) ?? null;
         wantedDeviceId = n.deviceId;
-        withLock(t("connecting"), async () => {}, { needCreds: Boolean(creds) });
-      });
+        withLock(t("connecting"), creds ? async () => {} : activateFound, { needCreds: Boolean(creds) });
+      };
+      const action = lockButton(saved, connect);
+      // Tapping the row switches to the lock (or finds out which one it is).
+      if (!isLockInUse(saved?.serial)) {
+        const untested = creds && !creds.serial && !hasKey(saved?.serial); // the key may fit: try it
+        const go = () => {
+          if (busy || naming) return;
+          if (saved && !untested) activateLock(saved);
+          else if (!document.body.classList.contains("no-bluetooth")) connect();
+        };
+        li.classList.add("can-switch");
+        li.onclick = (e) => {
+          if (!e.target.closest("button, input")) go();
+        };
+        title.tabIndex = 0;
+        title.setAttribute("role", "button");
+        title.setAttribute("aria-label", t("switchTo", { name: title.textContent }));
+        title.onkeydown = (e) => {
+          if (e.target === title && (e.key === "Enter" || e.key === " ")) {
+            e.preventDefault();
+            go();
+          }
+        };
+      }
+      if (saved && !saved.nickname?.trim()) {
+        const nameIt = Object.assign(document.createElement("button"), { className: "name-it", textContent: t("nameIt") });
+        nameIt.onclick = () => startNaming(saved, title);
+        badges.append(nameIt);
+      }
       // Badges sit under the name so a phone-width row keeps room for the name and the Connect button.
       if (badges.childElementCount) left.append(badges);
       const actions = Object.assign(document.createElement("div"), { className: "actions" });
       // Forget is for remembered locks, except the one in use (that's on the Locks page).
       if (action) actions.append(action);
-      if (!isLockInUse(saved?.serial) && (saved || permitted.has(n.deviceId))) {
+      if (!(isLockInUse(saved?.serial) && creds) && (saved || permitted.has(n.deviceId))) {
         const forget = Object.assign(document.createElement("button"), { textContent: t("forgetLock") });
         forget.dataset.lock = "";
         forget.disabled = busy;
@@ -979,6 +1058,35 @@ async function toggleScan() {
     const declined = err.name === "NotAllowedError" || err.name === "InvalidStateError";
     setMessage(declined ? t("scanDenied") : humanError(err), "error");
   }
+}
+
+/** Replace a lock's title in the nearby list with a field for its nickname. Leaving the field saves it. */
+function startNaming(saved, title) {
+  naming = saved.serial;
+  const form = Object.assign(document.createElement("div"), { className: "naming" });
+  const input = Object.assign(document.createElement("input"), { maxLength: 40, autocomplete: "off", placeholder: lockLabel(saved) });
+  input.setAttribute("aria-label", t("lockNamePlaceholder"));
+  const save = Object.assign(document.createElement("button"), { textContent: t("saveName") });
+  const finish = (keep) => {
+    if (naming !== saved.serial) return;
+    naming = null;
+    const nickname = input.value.trim();
+    if (keep && nickname) {
+      updateLock(saved.serial, { nickname });
+      renderKey();
+      setMessage(t("nameSaved", { name: nickname }), "ok");
+    }
+    renderNearby();
+  };
+  input.onblur = () => finish(true);
+  input.onkeydown = (e) => {
+    if (e.key === "Enter") finish(true);
+    if (e.key === "Escape") finish(false);
+  };
+  save.onclick = () => finish(true);
+  form.append(input, save);
+  title.replaceWith(form);
+  input.focus();
 }
 
 /** The nearby list appears with scanning, or with live signal from remembered locks (Bluefy: no Scan button). */
@@ -1544,7 +1652,11 @@ function closeDrawer() {
 }
 
 $("menuBtn").onclick = openDrawer;
-$("openKeys").onclick = () => showView("keys");
+$("openKeys").onclick = () => {
+  const active = findLock(activeSerial);
+  if (active) openKeysFor(active);
+  else showView("keys");
+};
 $("drawerClose").onclick = closeDrawer;
 $("backdrop").onclick = closeDrawer;
 for (const b of document.querySelectorAll("[data-view]")) b.addEventListener("click", () => showView(b.dataset.view));

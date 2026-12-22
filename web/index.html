@@ -96,7 +96,7 @@
     #dList dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
     #lockList { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
     .lock-item { border: 1px solid var(--line); border-radius: 14px; padding: 12px; display: grid; gap: 8px; }
-    .lock-item.current { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
+    .near-item.current, .lock-item.current { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
     .lock-head { display: flex; align-items: center; gap: 8px; }
     .badge { font-size: 12px; font-weight: 600; background: var(--accent); color: var(--accent-ink); border-radius: 999px; padding: 2px 8px; }
     .badge.muted { background: none; color: var(--muted); border: 1px solid var(--line); }
@@ -146,6 +146,11 @@
     .near-item .who { flex: 1; min-width: 0; display: grid; }
     .near-item .who small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
     .near-item .badges { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+    .near-item.can-switch { cursor: pointer; }
+    .near-item .who b:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 6px; }
+    .near-item .name-it { font-size: 12px; padding: 2px 10px; border-radius: 999px; }
+    .near-item .naming { display: flex; gap: 6px; }
+    .near-item .naming input { flex: 1; min-width: 0; padding: 6px 10px; }
     .near-item.unheard .who { opacity: .65; }
     #nearbySearch { margin: 0 0 12px; }
     #nearbySearch p { margin: 0 0 6px; }
@@ -192,7 +197,7 @@
   <p id="message" role="status"></p>
 
   <section class="card banner" id="noKeyBanner" hidden>
-    <span data-i18n="noKeyBanner"></span>
+    <span id="noKeyText" data-i18n="noKeyBanner"></span>
     <button id="openKeys" data-i18n="openKeys"></button>
   </section>
 
@@ -451,6 +456,6 @@
 
 </aside>
 
-<script type="module" src="app.js?v=1.6.2"></script>
+<script type="module" src="app.js?v=1.7.0"></script>
 </body>
 </html>
