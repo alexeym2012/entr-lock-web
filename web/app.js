@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   advancedBluetooth, bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement, scanForLocks,
-} from "./entr.js?v=1.8.0";
-import { applyDocument, t } from "./i18n.js?v=1.8.0";
+} from "./entr.js?v=1.8.1";
+import { applyDocument, t } from "./i18n.js?v=1.8.1";
 
 // Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "1.8.0";
+const APP_VERSION = "1.8.1";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -183,11 +183,12 @@ const isLockInUse = (serial) => Boolean(serial && activeSerial === serial);
 
 const hasKey = (serial) => Boolean(serial && keys[serial]);
 
-/** "in use", "your key" (saved, but another one is in use) or "no key" for a saved lock. */
+/** "active" or "no key" for a saved lock; other locks with a key say so in their key line. */
 function keyBadge(saved) {
   if (!saved || (creds && !creds.serial && !hasKey(saved.serial))) return null; // an unlinked key may still fit
   const none = !hasKey(saved.serial);
-  const text = none ? t("noKeyFor") : isLockInUse(saved.serial) ? t("inUse") : t("yourKey");
+  const text = none ? t("noKeyFor") : isLockInUse(saved.serial) ? t("inUse") : null;
+  if (!text) return null;
   return Object.assign(document.createElement("span"), { className: none ? "badge muted" : "badge", textContent: text });
 }
 
@@ -249,7 +250,7 @@ function lockButton(saved, connect) {
 function renderKeyLocks() {
   const chosen = $("keyLock").value;
   const option = (value, textContent) => Object.assign(document.createElement("option"), { value, textContent });
-  $("keyLock").replaceChildren(option("", t("keyLockPick")), ...locks.map((l) => option(l.serial, `${lockLabel(l)} (${l.serial})${hasKey(l.serial) ? ` · ${t("yourKey")}` : ""}`)));
+  $("keyLock").replaceChildren(option("", t("keyLockPick")), ...locks.map((l) => option(l.serial, `${lockLabel(l)} (${l.serial})${hasKey(l.serial) ? " · 🔑" : ""}`)));
   $("keyLock").value = findLock(chosen) ? chosen : "";
 }
 
