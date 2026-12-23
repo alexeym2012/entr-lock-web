@@ -80,6 +80,7 @@
     #unsupported { background: var(--warn); color: #fff; }
     #demoBanner { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
     #demoBanner a { color: inherit; }
+    #updateBanner button { flex: none; width: auto; }
     .status { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .status div span { display: block; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
     .status div b { font-size: 18px; }
@@ -259,6 +260,9 @@
   </section>
 
   <div id="unsupported" class="card banner" hidden data-i18n="unsupported"></div>
+  <div id="updateBanner" class="card banner" hidden>
+    <span data-i18n="updateReady"></span><button id="updateNow" data-i18n="updateNow"></button>
+  </div>
   <div id="demoBanner" class="card banner" hidden>
     <span data-i18n="demoBanner"></span><a href="./" data-i18n="demoExit"></a>
   </div>
@@ -493,6 +497,7 @@
     <a class="real-only" href="?demo" data-i18n="demoTry"></a><span class="real-only"> · </span>
     <a href="https://github.com/alexeym2012/entr-lock-web" data-i18n="footer"></a>
     · <span id="appVersion"></span>
+    <p id="offlineState" class="contact"></p>
     <p class="contact"><a href="help.html" lang="en" hreflang="en">Help</a> · <a href="help-ru.html" lang="ru" hreflang="ru">Справка</a> · <a href="help-he.html" lang="he" hreflang="he">עזרה</a></p>
     <p class="contact"><span data-i18n="contact"></span> <a href="mailto:alexeym.bpsys@gmail.com?subject=ENTR%20Lock">alexeym.bpsys@gmail.com</a></p>
   </footer>
@@ -516,6 +521,6 @@
   <label><span data-i18n="language"></span><select id="lang"></select></label>
 </aside>
 
-<script type="module" src="app.js?v=1.0.5"></script>
+<script type="module" src="app.js?v=1.0.6"></script>
 </body>
 </html>

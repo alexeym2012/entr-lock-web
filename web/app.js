@@ -1,11 +1,11 @@
 import {
   BRAND, CODE_HOURS, DOOR, EntrSession, GATT, KEY_STATE, LOCK_TYPE, LockRefused, MANUFACTURER_ID, ROLE, VOLUME_LEVEL,
   bluetoothFeatures, chooserFilters, describeAdvertisement, encodeLockName, isValidSecret, keyHolder, makeKeyCode, readAdvertisement,
-} from "./entr.js?v=1.0.5";
-import { LANGUAGES, applyDocument, lang, ltr, saveLanguage, t, translateError } from "./i18n.js?v=1.0.5";
+} from "./entr.js?v=1.0.6";
+import { LANGUAGES, applyDocument, lang, ltr, saveLanguage, t, translateError } from "./i18n.js?v=1.0.6";
 
-// Bump together with the ?v= in index.html and the imports above, so browsers never mix cached files.
-const APP_VERSION = "1.0.5";
+// Bump together with the ?v= in index.html, the imports above and VERSION in sw.js, so browsers never mix cached files.
+const APP_VERSION = "1.0.6";
 
 const $ = (id) => document.getElementById(id);
 const CREDS_KEY = "entr.creds";
@@ -1829,6 +1829,42 @@ class DemoLock {
   }
 }
 
+// ---------- offline ----------
+
+// sw.js saves the whole site in the browser, so the page opens with no internet.
+async function initOffline() {
+  const show = (key) => ($("offlineState").textContent = t(key));
+  if (!navigator.serviceWorker) {
+    show("offlineUnsupported");
+    log("Offline: this browser has no service worker, the page needs internet to open");
+    return;
+  }
+  // Not tied to register() below: with no internet it can take long to answer.
+  navigator.serviceWorker.ready.then(() => {
+    show("offlineReady");
+    log("Offline: the page is saved in this browser");
+  });
+  try {
+    const registration = await navigator.serviceWorker.register("sw.js", { updateViaCache: "none" });
+    const offerUpdate = () => ($("updateBanner").hidden = !(registration.waiting && registration.active));
+    const watchInstall = () => registration.installing?.addEventListener("statechange", offerUpdate);
+    registration.addEventListener("updatefound", watchInstall);
+    watchInstall();
+    offerUpdate();
+    $("updateNow").onclick = () => {
+      if (busy) return; // don't cut off a command to the lock
+      navigator.serviceWorker.addEventListener("controllerchange", () => location.reload(), { once: true });
+      if (registration.waiting) registration.waiting.postMessage("update");
+      else location.reload(); // already updated from another tab
+    };
+    // Ask the browser not to clear the saved page and keys when it runs low on space.
+    if (HAS_BLUETOOTH) await navigator.storage?.persist?.();
+  } catch (e) {
+    if (!$("offlineState").textContent) show("offlineFailed");
+    log(`Offline: ${e.message}`, "error");
+  }
+}
+
 // ---------- start ----------
 
 applyDocument();
@@ -1874,3 +1910,4 @@ showView(location.hash.slice(1) || "home", { updateHash: false });
 renderUsersAccess();
 const last = DEMO ? null : JSON.parse(localStorage.getItem(STATUS_KEY) || "null");
 if (last) renderStatus(last.st, last.when);
+initOffline();

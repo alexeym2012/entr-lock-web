@@ -57,6 +57,8 @@ lock's own protocol. Open it, tap **Unlock**, done. Everything runs in your brow
 - 🗂️ **Remembers your locks** with their names, serial numbers and last state
 - 🔒 **Private by design**: no account, no cloud, no server. Keys never leave your browser
 - 📱 **Installable**: add it to your home screen like an app
+- ✈️ **Works offline**: after the first visit the page opens without internet, in browsers with service workers
+  (the bottom of the page says whether yours can)
 - 🧪 **Demo mode** to try everything without a lock: [open the demo](https://alexeym2012.github.io/entr-lock-web/?demo)
 - 🌍 **English, Russian and Hebrew** (right-to-left), chosen in the menu
 - 🪶 **Zero dependencies**: plain HTML, CSS and JavaScript
@@ -150,7 +152,8 @@ plain JavaScript on top of the browser's Web Bluetooth and Web Crypto APIs:
 | `EntrSession` | key exchange, resume with a saved key, status, lock, unlock, users, settings, setup, calibration |
 
 `node test/session.mjs` drives every command against a simulated lock: it decrypts what the app
-sends, checks each field and feeds back the lock's replies.
+sends, checks each field and feeds back the lock's replies. `node test/offline.mjs` checks that the offline copy
+(`web/sw.js`) has every file and that all version numbers match.
 
 Run it locally:
 
